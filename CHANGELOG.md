@@ -1,5 +1,9 @@
 # Line Growth Changelog
 
+## 1.5.0 2026-12-14
+
+- **Ends that move, for apps using the engine.** `GrowthParams` has an optional `endDamping`, from 0 to 1: how much an open line's two ends move against a node in its middle. Left out, it is 0.15 as before, bit for bit, so the app, saved projects and exports are unchanged. At 1 the ends move as freely as any node: in a test line across a square the two ends moved 108 mm between them in 300 steps, against 18 mm at 0.15, with no crossings. Gil's portfolio site uses it so the seams on its home page slide along the margin instead of staying pinned.
+
 ## 1.4.2 2026-11-10
 
 - **Lining up in Illustrator, said right.** An export pasted in place lands on the figure it came from: open the SVG in Illustrator, select all, copy, and choose Edit › Paste in Place in your file. Checked in Illustrator 2026 with a coronal-section figure, it landed on the figure's outline within 0.01 mm. File › Place doesn't line it up: it brings the drawing in sized to its own lines, not the page, so placing it at the artboard's corner, as the File tab said, put it 7 mm right and 9.5 mm down. The File tab and README now say to paste in place.

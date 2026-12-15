@@ -141,7 +141,7 @@ Each line is a chain of nodes. On every step, as in the Illustrator panel:
 - **Repulsion.** Every node is pushed away from every node within the repel radius, on any line, by (1 − distance / radius) × repulsion.
 - **The boundary.** Fixed points one segment length apart along the boundary push nodes away twice as hard, and a node that still crosses the boundary is put back on its nearest edge.
 - **Attraction and alignment.** Each node is pulled toward the ideal spacing from its two neighbours, and toward the point midway between them.
-- **Open ends** move at 15 % of the force, so open lines grow from their middles.
+- **Open ends** move at 15 % of the force, so open lines grow from their middles. The engine's `endDamping` setting (0 to 1, 1.5.0) changes that for apps that use the engine: 1 lets the ends move as freely as any node. The app itself keeps 15 %.
 - **Movement.** All nodes move at once, by the total force times the step size.
 
 What's new in the engine:

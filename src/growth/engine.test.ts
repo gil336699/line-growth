@@ -172,6 +172,23 @@ describe('growth step', () => {
     expect(worst).toBeLessThan(1e-6)
   })
 
+  it('lets an open line\'s ends move freely when asked, and keeps them nearly still by default', () => {
+    // A line across the square; the walls of a narrow band push its ends sideways as it buckles.
+    const line = (): Strand => toStrand(resample([[60, 150], [240, 150]], false, 7 * 1.2), false)
+    const drift = (endDamping?: number) => {
+      const g = new Grower([line()], 0, params({ maxNodes: 300, randomness: 0.3, ...(endDamping === undefined ? {} : { endDamping }) }), new Boundary([square]))
+      for (let i = 0; i < 300; i++) g.stepOnce()
+      const pts = g.strands[0].points, m = pts.length
+      return { moved: Math.hypot(pts[0] - 60, pts[1] - 150) + Math.hypot(pts[m - 2] - 240, pts[m - 1] - 150), crossings: crossings(g.strands) }
+    }
+    const fixed = drift(), same = drift(0.15), free = drift(1)
+    expect(same.moved).toBe(fixed.moved) // leaving it out is the old behaviour, bit for bit
+    expect(free.moved).toBeGreaterThan(fixed.moved * 3)
+    expect(free.moved).toBeGreaterThan(20)
+    expect(free.crossings).toBe(0)
+    expect(drift(5).moved).toBe(free.moved) // clamped to 1
+  })
+
   it('keeps every node inside the shape and out of its holes', () => {
     const hole = ellipseRing(150, 150, 40, 40, 0.01)
     const b = new Boundary([square, hole])

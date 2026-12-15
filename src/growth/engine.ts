@@ -17,10 +17,13 @@ export type GrowthParams = {
   stepSize: number // mm per step for a force of 1
   randomness: number // 0–1: how far new nodes are nudged sideways, so symmetric shapes break up
   seed: number
+  /** 0–1: how much the two ends of an open line move, against a node in the middle. Leave it out for
+   * ENDPOINT_DAMPING, which keeps ends nearly where they start; 1 lets them move as freely as any node. */
+  endDamping?: number
 }
 
 export const SPLIT_FACTOR = 1.25 // an edge longer than this many segment lengths is split
-export const ENDPOINT_DAMPING = 0.15 // the free ends of open lines move this much
+export const ENDPOINT_DAMPING = 0.15 // the ends of open lines move this much, unless the params say otherwise
 export const EDGE_FORCE = 2 // boundary points push this many times harder than nodes
 const MAX_REPELLERS_PER_MM = 1 / 20_000 // boundary points are at most one per 1/20,000 of the boundary's length
 
@@ -192,6 +195,7 @@ export class Grower {
     const total = this.nodes
     if (total < 2) return false
     const p = this.params
+    const endDamping = Math.min(1, Math.max(0, p.endDamping ?? ENDPOINT_DAMPING))
     const nudges = subdivide(this.strands, p, this.step)
     const strands = this.strands
     const n = nodeCount(strands)
@@ -282,7 +286,7 @@ export class Grower {
           fx += ((midX - x) * ali) / target
           fy += ((midY - y) * ali) / target
         }
-        if (!closed && (i === 0 || i === m - 1)) { fx *= ENDPOINT_DAMPING; fy *= ENDPOINT_DAMPING }
+        if (!closed && (i === 0 || i === m - 1)) { fx *= endDamping; fy *= endDamping }
 
         let mx = (fx + efx) * stepSize, my = (fy + efy) * stepSize
         // A safety limit far above normal moves, so extreme settings can't fling nodes across the sheet.
