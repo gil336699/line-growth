@@ -20,21 +20,23 @@ function LengthRange({ s, k, label, tip, change }: { s: Settings; k: 'segmentLen
 type Look = 'waves' | 'classic' | 'coral' | 'maze' | 'custom'
 const LOOKS: (Option<Look> & { growth: number })[] = [
   { value: 'waves', label: 'Waves', growth: 5, tip: 'Seams grow a little, into gentle waves along the cells. Sturdy and easy to put together, but the pieces don’t lock: keep them in a tray, or in the frame.' },
-  { value: 'classic', label: 'Classic', growth: 25, tip: 'Seams grow into rounded fingers and knobs that lock the pieces together.' },
-  { value: 'coral', label: 'Coral', growth: 50, tip: 'Seams branch into long fingers with round tips, like coral.' },
-  { value: 'maze', label: 'Maze', growth: 100, tip: 'Seams fill the shape with fingers of even width, interlocking like the foot processes of neighbouring podocytes, the cells that filter blood in the kidney.' },
+  { value: 'classic', label: 'Classic', growth: 25, tip: 'Seams grow into rounded fingers and bumps. Few of them hook, so the pieces hardly lock: keep them in a tray or the frame, or pick Coral or Maze for pieces that hold together.' },
+  { value: 'coral', label: 'Coral', growth: 50, tip: 'Seams branch into long fingers with round tips, like coral. About one seam in five hooks, so the pieces start to hold together.' },
+  { value: 'maze', label: 'Maze', growth: 100, tip: 'Seams fill the shape with fingers of even width that hook into each other, like the foot processes of neighbouring podocytes, cells that wrap the kidney’s filtering capillaries. Most seams lock.' },
 ]
 const lookOf = (growth: number): Look => LOOKS.find(l => l.growth === growth)?.value ?? 'custom'
 
 // A jigsaw's fingers: the look, how far the seams grow, how wide the fingers are, and the board they're cut from.
-function Fingers({ s, change, narrowest }: { s: Settings; change: Change; narrowest: number | null }) {
+// While the seams grow or the cells relax, they pass close to each other and the frame for a moment, so the
+// narrowest part is only checked against the board (warned and ringed) once they stop: a passing dip isn't a problem.
+function Fingers({ s, change, narrowest, moving }: { s: Settings; change: Change; narrowest: number | null; moving: boolean }) {
   const [min, max] = fingerRange(s)
   const scale = 1 / mmPerUnit(s.units, s.dpi)
-  const thin = narrowest !== null && narrowest < s.boardThickness
-  return <Section title="Fingers" tip="How the seams grow into the fingers that lock the pieces together. Auto tune sets the forces below from these.">
+  const thin = !moving && narrowest !== null && narrowest < s.boardThickness
+  return <Section title="Fingers" tip="How far the seams grow into fingers, which decides whether the pieces lock, and how wide the fingers are. Auto tune sets the forces below from these.">
     <Segmented label="Look" options={LOOKS} value={lookOf(s.jigsawGrowth)} onChange={look => change({ jigsawGrowth: LOOKS.find(l => l.value === look)!.growth }, 'jigsawGrowth')} />
     <RangeField label="Growth" value={s.jigsawGrowth} min={LIMITS.jigsawGrowth[0]} max={LIMITS.jigsawGrowth[1]} step={1} digits={0} suffix="%"
-      tip="How far the seams grow: at 0 % they only wave a little along the cells’ edges; at 100 % they fill the shape with fingers. Below about 15 % the pieces don’t lock together. It sets Max nodes, and can change while the seams grow."
+      tip="How far the seams grow: at 0 % they only wave a little along the cells’ edges; at 100 % they fill the shape with fingers. Pieces lock only where a seam hooks back on itself: hardly any do at 25 %, about one in five at 50 % and most at 100 %. It sets Max nodes, and can change while the seams grow."
       onChange={jigsawGrowth => change({ jigsawGrowth: Math.round(jigsawGrowth) }, 'jigsawGrowth')} />
     <RangeField label="Finger width" value={s.fingerWidth} min={min} max={max} step={(max - min) / 1000} digits={Math.max(1, decimals(s.units, true))} scale={scale} suffix={UNIT_LABEL[s.units]}
       tip="The usual width of a finger, and of the gap between two. It sets the repel radius (two finger widths) and the segment length (a tenth of that), and can change while the seams grow."
@@ -44,17 +46,20 @@ function Fingers({ s, change, narrowest }: { s: Settings; change: Change; narrow
       onChange={boardThickness => change({ boardThickness }, 'boardThickness')} />
     {narrowest !== null && <p className={thin ? 'hint warning' : 'hint'}>
       Narrowest part: {formatLength(narrowest, s.units, s.dpi, true)}{thin
-        ? `, narrower than the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick (ringed in red). Widen the fingers to about ${formatLength(Math.min(max, s.fingerWidth * s.boardThickness / Math.max(narrowest, 1e-6)), s.units, s.dpi, true)}, or lower Growth.`
+        ? `, narrower than the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick (ringed in red). ${s.fingerWidth * s.boardThickness / Math.max(narrowest, 1e-6) > max
+          ? `Lower Growth, or widen the fingers as far as they go (${formatLength(max, s.units, s.dpi, true)}) and check again.`
+          : `Widen the fingers to at least ${formatLength(s.fingerWidth * s.boardThickness / Math.max(narrowest, 1e-6), s.units, s.dpi, true)} and check again, or lower Growth.`}`
+        : moving && narrowest < s.boardThickness ? ' so far; checked against the board when the seams stop moving.'
         : `, as wide as the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick, or more.`}
     </p>}
   </Section>
 }
 
 // Memoised: the panel only re-renders when its own props change, not on every growth frame.
-export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowest = null }: { s: Settings; change: Change; onShuffle: () => void; narrowest?: number | null }) {
+export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowest = null, moving = false }: { s: Settings; change: Change; onShuffle: () => void; narrowest?: number | null; moving?: boolean }) {
   const jigsaw = s.mode === 'jigsaw'
   return <>
-    {jigsaw && <Fingers s={s} change={change} narrowest={narrowest} />}
+    {jigsaw && <Fingers s={s} change={change} narrowest={narrowest} moving={moving} />}
     <Section title="Growth">
       <SwitchField label="Auto tune" checked={s.autoTune}
         tip={jigsaw

@@ -24,6 +24,29 @@ describe('jigsaw pieces', () => {
     expect(Math.abs(covered - j.area) / j.area).toBeLessThan(1e-3)
   })
 
+  it('keeps every tiny piece when one joins another that joins a third, so the pieces still cover a frame with holes', () => {
+    const rect = (x0: number, y0: number, x1: number, y1: number): Vec[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    const b = new Boundary([rect(0, 0, 200, 120), ellipseRing(60, 60, 25, 25, 0.01).reverse(), rect(120, 20, 170, 100).reverse()])
+    const j = makeJigsaw(b, { count: 80, rounds: 0, seed: 10, minSeam: 0.14 })
+    const strands = seamsOf(j.seams, 1)
+    const covered = j.pieces.reduce((sum, p) => {
+      const [outer, ...holes] = pieceRings(p, strands)
+      return sum + Math.abs(signedArea(outer)) - holes.reduce((h, r) => h + Math.abs(signedArea(r)), 0)
+    }, 0)
+    expect(Math.abs(covered - j.area)).toBeLessThan(0.5)
+  })
+
+  it('stops relaxing once the cells are still, so a forgotten Auto relax isn’t worked out again round by round', () => {
+    const b = new Boundary([ellipseRing(100, 100, 90, 90, 160)])
+    const j = makeJigsaw(b, { count: 40, rounds: MAX_RELAX_ROUNDS, seed: 1 })
+    expect(j.still).toBe(true)
+    expect(j.rounds).toBeLessThan(400)
+    // The rounds after it are the same layout, on a fresh boundary too.
+    const again = makeJigsaw(new Boundary([ellipseRing(100, 100, 90, 90, 160)]), { count: 40, rounds: j.rounds + 50, seed: 1 })
+    expect(again.rounds).toBe(j.rounds)
+    expect(again.pieces.map(p => p.site)).toEqual(j.pieces.map(p => p.site))
+  })
+
   it('gives the same cells going back to an earlier round, as Undo does, as working that round out afresh', () => {
     const shape = () => new Boundary([ellipseRing(100, 100, 90, 70, 160)])
     const b = shape()

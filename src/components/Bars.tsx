@@ -1,7 +1,7 @@
 import { memo, type ReactNode } from 'react'
 import type { JigsawMeasure } from '../lib/jigsawMeasure'
 import type { Settings } from '../lib/settings'
-import { formatLength, formatLong } from '../lib/units'
+import { formatLength, formatLong, nodesReadout } from '../lib/units'
 import type { Stats } from '../useGrowth'
 import { Button } from './Controls'
 import { Icon, type IconName } from './Icon'
@@ -79,20 +79,21 @@ export function Dock({ running, relaxing, stopping, canGrow, onGrow, onRelax, on
 }
 
 // Memoised on the numbers it shows, so it redraws with the frame counter only.
-export const Inspector = memo(function Inspector({ s, stats, boundaryLength, boundaryPoints, jigsaw = null }: {
-  s: Settings; stats: Stats; boundaryLength: number; boundaryPoints: number; jigsaw?: JigsawMeasure | null
+export const Inspector = memo(function Inspector({ s, stats, boundaryLength, boundaryPoints, jigsaw = null, moving = false }: {
+  s: Settings; stats: Stats; boundaryLength: number; boundaryPoints: number; jigsaw?: JigsawMeasure | null; moving?: boolean
 }) {
   const length = stats.length
   const L = (mm: number) => formatLength(mm, s.units, s.dpi, true)
   if (s.mode === 'jigsaw') {
-    const thin = jigsaw !== null && jigsaw.narrowest < s.boardThickness
+    // Warned only once the seams stop moving: while they grow or relax, they pass close to each other for a moment.
+    const thin = !moving && jigsaw !== null && jigsaw.narrowest < s.boardThickness
     const rows: [string, string, string, boolean?][] = [
       ['Sheet', `${formatLength(s.width, s.units, s.dpi)} × ${formatLength(s.height, s.units, s.dpi)}`, 'Width × height of the sheet, which is also the size of every export.'],
       ['Pieces', jigsaw ? jigsaw.pieces.toLocaleString() : '—', 'How many pieces the puzzle has.'],
       ['Piece size', jigsaw ? `${L(jigsaw.smallest)} – ${L(jigsaw.largest)}` : '—', 'The smallest and largest piece, as the side of a square of the same area.'],
-      ['Narrowest part', jigsaw ? `${jigsaw.narrowest >= s.repelRadius ? 'over ' : ''}${L(jigsaw.narrowest)}` : '—', `The closest two cuts come, measured between the cut lines’ centres, away from the corners where they meet: the thinnest finger or neck of any piece. Narrower than the board is thick (${L(s.boardThickness)}) tends to snap.`, thin],
+      ['Narrowest part', jigsaw ? `${jigsaw.narrowest >= s.repelRadius ? 'over ' : ''}${L(jigsaw.narrowest)}` : '—', `The closest two cuts come, measured between the cut lines’ centres, away from the corners where they meet: the thinnest finger or neck of any piece. The wood is about one kerf narrower than this. Narrower than the board is thick (${L(s.boardThickness)}) tends to snap.`, thin],
       ['Cut length', jigsaw ? formatLong(jigsaw.cut, s.units) : '—', 'Every seam once, plus the frame: what the laser cuts, to estimate its time.'],
-      ['Nodes', `${stats.nodes.toLocaleString()} of ${s.maxNodes.toLocaleString()}`, 'Points the seams are made of. New ones are added until the limit; then the seams stop growing and relax, and Grow stops by itself a while later.'],
+      ['Nodes', nodesReadout(stats.nodes, s.maxNodes), 'Points the seams are made of. New ones are added until the limit; then the seams stop growing and relax, and Grow stops by itself a while later. At a low Growth, or with small pieces, the straight seams start with more than the limit: then they add none, and grow by stretching.'],
       ['Steps', stats.step.toLocaleString(), 'Growth steps since the straight seams.'],
       ['Speed', stats.rate ? `${Math.round(stats.rate).toLocaleString()} steps/s` : '—', 'Steps per second while growing.'],
     ]
@@ -103,7 +104,7 @@ export const Inspector = memo(function Inspector({ s, stats, boundaryLength, bou
   }
   const rows: [string, string, string][] = [
     ['Sheet', `${formatLength(s.width, s.units, s.dpi)} × ${formatLength(s.height, s.units, s.dpi)}`, 'Width × height of the sheet, which is also the size of every export.'],
-    ['Nodes', `${stats.nodes.toLocaleString()} of ${s.maxNodes.toLocaleString()}`, 'Points the lines are made of. New ones are added until the limit, or until the lines fill the boundary at the segment length; then the lines keep settling.'],
+    ['Nodes', nodesReadout(stats.nodes, s.maxNodes), 'Points the lines are made of. New ones are added until the limit, or until the lines fill the boundary at the segment length; then the lines keep settling.'],
     ['Lines', stats.lines.toLocaleString(), 'Separate lines growing. They push each other away but never join.'],
     ['Steps', stats.step.toLocaleString(), 'Growth steps since the start lines.'],
     ['Line length', formatLong(length, s.units), 'Total length of every line, to estimate plotter or laser time.'],

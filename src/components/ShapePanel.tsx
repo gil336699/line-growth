@@ -51,9 +51,9 @@ const ASSUMED = {
   illustrator: 'The file doesn’t say how big it is. It looks like it came from Illustrator, so it was read at 72 points per inch, as Illustrator writes it.',
 }
 
-export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, change, onImport, seams, pieces, rounds, settled, relaxing, autoRelax, onAutoRelax, onShuffle }: {
+export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, change, onImport, seams, pieces, rounds, settled, still, relaxing, autoRelax, onAutoRelax, onShuffle }: {
   s: Settings; imported: Imported | null; customCount: number; change: Change; onImport: () => void
-  seams: number; pieces: number; rounds: number; settled: boolean; relaxing: boolean; autoRelax: boolean; onAutoRelax: () => void; onShuffle: () => void
+  seams: number; pieces: number; rounds: number; settled: boolean; still: boolean; relaxing: boolean; autoRelax: boolean; onAutoRelax: () => void; onShuffle: () => void
 }) {
   const jigsaw = s.mode === 'jigsaw'
   const preset = matchPreset(s.width, s.height, s.shape, s.units, s.dpi)
@@ -111,7 +111,7 @@ export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, c
       {imported && s.shape === 'imported' && imported.sized === 'css' && <div className="notice" role="status"><p>{ASSUMED.css}</p></div>}
     </Section>
 
-    {jigsaw && <Section title="Cells" tip="The frame is cut into Voronoi cells, one per piece: each cell is the area nearer its point than any other point. Their edges, the seams, grow into the fingers that lock the pieces together. A change here cuts new pieces, so the seams start again.">
+    {jigsaw && <Section title="Cells" tip="The frame is cut into Voronoi cells, one per piece: each cell is the area nearer its point than any other point. Their edges, the seams, grow into fingers between the pieces. A change here cuts new pieces, so the seams start again.">
       <RangeField label="Cells" value={s.pieceCount} min={LIMITS.pieceCount[0]} max={LIMITS.pieceCount[1]} step={1} digits={0} log
         tip="About how many pieces. A sliver too small to cut joins a neighbour, and a cell the frame cuts in two makes two pieces."
         onChange={pieceCount => change({ pieceCount: Math.round(pieceCount), ...(s.autoRelax ? { relaxRounds: 0 } : {}) }, 'pieceCount')} />
@@ -125,7 +125,7 @@ export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, c
         <Button tip="Scatter a new set of cells from a new random seed. The seed is on the Grow tab." onClick={onShuffle}><Icon name="dice" />New layout</Button>
       </div>
       <Segmented label="Corners" options={CORNERS} value={s.corners} onChange={corners => change({ corners }, 'corners')} />
-      <p className="hint">{pieces} pieces, {seams} seams to grow. {relaxing ? (settled ? `Round ${rounds}: settled, each point now moves under 1 % of a piece a round. Press Auto relax to stop.` : `Relaxing: round ${rounds}.`) : settled ? `Relaxed ${rounds} rounds, settled.` : rounds ? `Relaxed ${rounds} ${rounds === 1 ? 'round' : 'rounds'}; press Auto relax to go on.` : 'Not relaxed yet: the cells are as scattered.'}</p>
+      <p className="hint">{pieces} pieces, {seams} seams to grow. {relaxing ? (still ? `Round ${rounds}: still, the cells have stopped moving, so more rounds would change nothing. Press Auto relax to stop.` : settled ? `Round ${rounds}: settled, each point now moves under 1 % of a piece a round. Press Auto relax to stop.` : `Relaxing: round ${rounds}.`) : still ? `Relaxed ${rounds} rounds, until the cells stopped moving.` : settled ? `Relaxed ${rounds} rounds, settled.` : rounds ? `Relaxed ${rounds} ${rounds === 1 ? 'round' : 'rounds'}; press Auto relax to go on.` : 'Not relaxed yet: the cells are as scattered.'}</p>
     </Section>}
 
     {!jigsaw && <Section title="Start" tip="The lines growth begins from. Reset goes back to them.">

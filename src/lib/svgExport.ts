@@ -2,6 +2,7 @@
 // came from an Illustrator file lines up with the original artwork when pasted in place in it (File › Place would
 // size the drawing to its own lines, not the page, and put it where it's dropped).
 // Like every export, it holds what the view shows: the lines, plus the boundary and nodes when they're on.
+import { insideRings } from '../growth/cells'
 import type { Strand } from '../growth/engine'
 import { signedArea, type Polygon } from '../growth/geometry'
 import { num } from './format'
@@ -224,13 +225,15 @@ export function laserSvg(strands: Strand[], rings: Polygon[], s: Settings): stri
     + `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 ${num(s.width)} ${num(s.height)}">\n`
     + `<title>Line Growth jigsaw, laser cut</title>\n`
     + `<g id="cut" fill="none" stroke="${LASER_RED}" stroke-width="${HAIRLINE}" stroke-linecap="round" stroke-linejoin="round">\n`
-  // The outline is the ring with the largest area; the others are holes, cut first as inner shapes.
-  const outer = rings.reduce((best, r, i) => (Math.abs(signedArea(r)) > Math.abs(signedArea(rings[best])) ? i : best), 0)
-  rings.forEach((r, i) => { if (i !== outer) svg += `<path id="hole-${i}" d="${ringsPath([r])}"/>\n` })
+  // A ring inside an odd number of others is a hole, cut first as an inner shape. The rest are outlines (an
+  // imported frame can have several apart), cut last, the largest at the very end, so the pieces stay put.
+  const depth = rings.map((r, i) => rings.reduce((n, q, k) => n + (k !== i && r.length && insideRings([q], r[0][0], r[0][1]) ? 1 : 0), 0))
+  rings.forEach((r, i) => { if (depth[i] % 2 === 1) svg += `<path id="hole-${i}" d="${ringsPath([r])}"/>\n` })
   for (const { index, reversed } of laserOrder(strands)) {
     const strand = reversed ? reversedStrand(strands[index]) : strands[index]
     for (const d of strandPaths(strand, s.smoothCurves)) svg += `<path d="${d}"/>\n`
   }
-  if (rings.length) svg += `<path id="frame" d="${ringsPath([rings[outer]])}"/>\n`
+  const outlines = rings.map((_, i) => i).filter(i => depth[i] % 2 === 0).sort((a, b) => Math.abs(signedArea(rings[a])) - Math.abs(signedArea(rings[b])))
+  outlines.forEach((i, k) => { svg += `<path id="${k === outlines.length - 1 ? 'frame' : `frame-${i}`}" d="${ringsPath([rings[i]])}"/>\n` })
   return `${svg}</g>\n</svg>\n`
 }

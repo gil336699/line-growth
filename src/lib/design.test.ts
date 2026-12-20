@@ -6,10 +6,11 @@ import { Grower } from '../growth/engine'
 import { startPaths } from '../growth/seeds'
 import type { Strand } from '../growth/engine'
 import { lineColors } from './colors'
-import { addLine, boundaryOfDesign, CELL_SEGMENTS, freshDesign, growthParams, jigsawOf, nodeCount, pieceOutlines, planChange, removeLine, resetState, startOf, type Design } from './design'
+import { addLine, boundaryOfDesign, boundaryRings, CELL_SEGMENTS, freshDesign, growthParams, jigsawOf, nodeCount, pieceOutlines, planChange, removeLine, resetState, startOf, type Design } from './design'
 import { growthDxf, LAYER_BOUNDARY, LAYER_LINES, LAYER_NODES } from './dxfExport'
 import { parseProject, ProjectError, serializeProject } from './project'
 import { DEFAULTS, sanitizeSettings, type Settings } from './settings'
+import { formatLength, formatSmall, nodesReadout } from './units'
 import { smoothSegments } from './smooth'
 import { captureDrawing, readSvgDrawing } from './svgImport'
 import { growthSvg } from './svgExport'
@@ -367,5 +368,34 @@ describe('exports', () => {
     // The first node, flipped.
     const [x, y] = [d.state.strands[0].points[0], d.state.strands[0].points[1]]
     expect(dxf).toContain(`\n10\n${Number(x.toFixed(4))}\n20\n${Number((200 - y).toFixed(4))}\n`)
+  })
+})
+
+describe('jigsaw frames and Auto relax', () => {
+  it('keeps a frame’s rings while another frame is looked at, so its relaxed cells aren’t worked out again', () => {
+    const a = sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', width: 200, height: 200 })
+    const b = sanitizeSettings({ ...a, width: 240 })
+    const rings = boundaryRings(a, null)
+    boundaryRings(b, null)
+    expect(boundaryRings(a, null)).toBe(rings)
+  })
+
+  it('names the limit when straight seams start with more nodes than it, as at Waves, rather than "of" it', () => {
+    const d = freshDesign(sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', jigsawGrowth: 5, relaxRounds: 100 }))
+    const nodes = nodeCount(d.state)
+    expect(nodes).toBeGreaterThan(d.settings.maxNodes)
+    expect(nodesReadout(nodes, d.settings.maxNodes)).toBe(`${nodes.toLocaleString()} (limit ${d.settings.maxNodes.toLocaleString()})`)
+    expect(nodesReadout(900, 1000)).toBe('900 of 1,000')
+    // Numbers and units stay together when a hint wraps.
+    expect(formatLength(3, 'mm', 300, true)).toBe('3\u00a0mm')
+    expect(formatSmall(0.001, 'mm', 300)).toBe('under 0.01\u00a0mm')
+  })
+
+  it('relaxes a new frame from the start while Auto relax is on, as a new cell count does', () => {
+    const d = freshDesign(sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', relaxRounds: 300, autoRelax: true }))
+    expect(planChange(d, { width: 240 }).design.settings.relaxRounds).toBe(0)
+    expect(planChange(d, { shape: 'rect' }).design.settings.relaxRounds).toBe(0)
+    const off = freshDesign(sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', relaxRounds: 300, autoRelax: false }))
+    expect(planChange(off, { width: 240 }).design.settings.relaxRounds).toBe(300)
   })
 })

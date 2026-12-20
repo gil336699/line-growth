@@ -34,13 +34,14 @@ export function stepFor(units: Units, small = false): number {
 // A length as text, such as "12.5 mm". Trailing zeros are dropped so values stay short.
 export function formatLength(mm: number, units: Units, dpi: number, small = false): string {
   const value = toUnits(mm, units, dpi)
-  return `${trimZeros(value.toFixed(decimals(units, small)))} ${UNIT_LABEL[units]}`
+  // A no-break space, so a wrapped line never leaves the unit apart from its number ("3" and "mm" on two lines).
+  return `${trimZeros(value.toFixed(decimals(units, small)))}\u00a0${UNIT_LABEL[units]}`
 }
 
 // Like formatLength, but a tiny non-zero length reads "under 0.01 mm" instead of "0 mm".
 export function formatSmall(mm: number, units: Units, dpi: number): string {
   const digits = decimals(units, true)
-  if (mm > 0 && Number(toUnits(mm, units, dpi).toFixed(digits)) === 0) return `under ${10 ** -digits} ${UNIT_LABEL[units]}`
+  if (mm > 0 && Number(toUnits(mm, units, dpi).toFixed(digits)) === 0) return `under ${10 ** -digits}\u00a0${UNIT_LABEL[units]}`
   return formatLength(mm, units, dpi, true)
 }
 
@@ -61,3 +62,8 @@ export function formatLong(mm: number, units: Units): string {
 export function pixelSize(widthMm: number, heightMm: number, dpi: number): [number, number] {
   return [Math.max(1, Math.round((widthMm / 25.4) * dpi)), Math.max(1, Math.round((heightMm / 25.4) * dpi))]
 }
+
+// Nodes against their limit. A jigsaw's straight seams can start with more than the limit (at a low Growth, or with
+// small pieces), and then add none: "of" would read as a slip, so the limit is named instead.
+export const nodesReadout = (nodes: number, max: number) =>
+  nodes > max ? `${nodes.toLocaleString()} (limit ${max.toLocaleString()})` : `${nodes.toLocaleString()} of ${max.toLocaleString()}`

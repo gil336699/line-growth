@@ -32,14 +32,19 @@ export type PieceItem = { seam: number; reversed: boolean } | { arc: Vec[] }
 export type Piece = { rings: PieceItem[][]; site: Vec }
 // ends as engine Joint names: seam × 2, + 1 for its last node; normal: into the shape, for a corner on its edge
 export type Corner = { ends: number[]; edge: boolean; normal?: [number, number] }
-// rounds: how many rounds of relaxing it took; settled: whether the cells had stopped moving by then.
-export type Jigsaw = { seams: Vec[][]; pieces: Piece[]; corners: Corner[]; area: number; rounds: number; settled: boolean }
+// rounds: how many rounds of relaxing it took; settled: whether the cells had nearly stopped moving by then;
+// still: whether they had stopped, so more rounds would change nothing and aren't worked out.
+export type Jigsaw = { seams: Vec[][]; pieces: Piece[]; corners: Corner[]; area: number; rounds: number; settled: boolean; still: boolean }
 
 // The most rounds a layout relaxes, far past settling, where the points no longer move: Auto relax runs until it's
 // stopped, and this only keeps a forgotten one from running all day.
 export const MAX_RELAX_ROUNDS = 10000
 const CHECKPOINT = 25 // every this many rounds, the points are kept, so going back to a round works out at most this many
 const SETTLED_MOVE = 0.01 // settled once a round moves no point more than this share of a piece's typical width
+// Still once a round moves no point more than this share: far below a pixel, so rounds after it are the same
+// layout, and stop there. It keeps a long Auto relax from being worked out again, round by round, on every reload,
+// open or new frame (about 100 rounds at 40 cells, 800 at 400).
+const STILL_MOVE = 0.001
 const PRECISION = 4 // Clipper rounds to 0.1 µm
 const SNAP = 1e-3 // mm: points this close are the same corner
 const TINY = 0.2 // a piece under this share of the mean piece area joins the neighbour it shares most seam with
@@ -51,9 +56,9 @@ type Raw = { site: Vec; rings: Polygon[] } // outer ring first, holes after
 // CHECKPOINT rounds, so Auto relax, which asks for one more round at a time, works out just that round, and going
 // back to an earlier round (Undo) starts from the checkpoint before it. settled: the last round moved no point
 // more than SETTLED_MOVE of a piece's width.
-type Rounds = { saved: Map<number, Vec[]>; last: number; lastPoints: Vec[]; moves: number[] }
+type Rounds = { saved: Map<number, Vec[]>; last: number; lastPoints: Vec[]; moves: number[]; still: number }
 const roundCache = new WeakMap<Boundary, Map<string, Rounds>>()
-function sites(b: Boundary, outline: Polygon[], count: number, rounds: number | 'auto', seed: number, frame: Box, width: number): { points: Vec[]; rounds: number; settled: boolean } {
+function sites(b: Boundary, outline: Polygon[], count: number, rounds: number | 'auto', seed: number, frame: Box, width: number): { points: Vec[]; rounds: number; settled: boolean; still: boolean } {
   let byLayout = roundCache.get(b)
   if (!byLayout) roundCache.set(b, (byLayout = new Map()))
   const key = `${count}|${seed}`
@@ -66,14 +71,16 @@ function sites(b: Boundary, outline: Polygon[], count: number, rounds: number | 
       const x = box[0] + random() * (box[2] - box[0]), y = box[1] + random() * (box[3] - box[1])
       if (insideRings(outline, x, y)) first.push([x, y])
     }
-    cached = { saved: new Map([[0, first]]), last: 0, lastPoints: first, moves: [Infinity] }
+    cached = { saved: new Map([[0, first]]), last: 0, lastPoints: first, moves: [Infinity], still: Infinity }
     // A few layouts are kept: the one Auto relax is working on and the ones just before it.
     if (byLayout.size >= 4) byLayout.delete(byLayout.keys().next().value!)
     byLayout.set(key, cached)
   }
   const c = cached
   const inArea = clipper(outline)
+  // The points after this many rounds, or after the round they came to rest in, if that's sooner.
   const pointsAt = (to: number): Vec[] => {
+    to = Math.min(to, c.still)
     let at = c.last <= to ? c.last : Math.floor(to / CHECKPOINT) * CHECKPOINT
     let points = at === c.last ? c.lastPoints : c.saved.get(at)!
     while (at < to) {
@@ -83,6 +90,7 @@ function sites(b: Boundary, outline: Polygon[], count: number, rounds: number | 
       if (c.moves.length <= at) c.moves[at] = next.reduce((most, [x, y], i) => Math.max(most, Math.hypot(x - points[i][0], y - points[i][1])), 0)
       if (at % CHECKPOINT === 0) c.saved.set(at, next)
       points = next
+      if (c.moves[at] < STILL_MOVE * width) { c.still = at; to = at }
     }
     c.last = to; c.lastPoints = points
     return points
@@ -91,7 +99,9 @@ function sites(b: Boundary, outline: Polygon[], count: number, rounds: number | 
   let round = 0, points = c.saved.get(0)!
   if (rounds === 'auto') while (round < MAX_RELAX_ROUNDS && !settledAt(round)) points = pointsAt(++round)
   else { round = Math.min(MAX_RELAX_ROUNDS, Math.max(0, Math.round(rounds))); points = pointsAt(round) }
-  return { points, rounds: round, settled: settledAt(round) || c.saved.get(0)!.length < 2 }
+  round = Math.min(round, c.still)
+  const few = c.saved.get(0)!.length < 2
+  return { points, rounds: round, settled: settledAt(round) || few, still: round >= c.still || few }
 }
 
 // The corners and edges of every piece, with points that touch snapped together and each edge split wherever a
@@ -169,7 +179,8 @@ function mergeTiny(raw: Raw[], area: number): Raw[] {
     }
     const gone = new Set<number>(), into = new Map<number, number[]>()
     for (const i of tiny) {
-      if (gone.has(i)) continue
+      // A tiny piece another has just joined stays this round, so the joined piece isn't lost with it.
+      if (gone.has(i) || into.has(i)) continue
       let best = -1, most = 0
       for (const [q, len] of shared.get(i) ?? []) if (!gone.has(q) && !tiny.includes(q) && len > most) { most = len; best = q }
       if (best < 0) for (const [q, len] of shared.get(i) ?? []) if (!gone.has(q) && len > most) { most = len; best = q }
@@ -193,7 +204,7 @@ function mergeTiny(raw: Raw[], area: number): Raw[] {
 }
 
 export function makeJigsaw(b: Boundary, o: JigsawOptions): Jigsaw {
-  const empty: Jigsaw = { seams: [], pieces: [], corners: [], area: 0, rounds: 0, settled: true }
+  const empty: Jigsaw = { seams: [], pieces: [], corners: [], area: 0, rounds: 0, settled: true, still: true }
   if (b.empty) return empty
   // The outline as Clipper keeps it: outer rings positive, holes negative.
   const outline = fromPaths(unionD(toPaths(b.rings), [], FillRule.EvenOdd, PRECISION))
@@ -203,7 +214,7 @@ export function makeJigsaw(b: Boundary, o: JigsawOptions): Jigsaw {
   const pad = Math.max(box[2] - box[0], box[3] - box[1]) * 0.05
   const frame: Box = [box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad]
   const count = Math.max(1, Math.min(1000, Math.round(o.count)))
-  const { points, rounds, settled } = sites(b, outline, count, o.rounds, o.seed, frame, Math.sqrt(area / count))
+  const { points, rounds, settled, still } = sites(b, outline, count, o.rounds, o.seed, frame, Math.sqrt(area / count))
   const inArea = clipper(outline)
 
   // Each piece: a part of a cell inside the outline, with the holes that fall inside it.
@@ -301,7 +312,7 @@ export function makeJigsaw(b: Boundary, o: JigsawOptions): Jigsaw {
     for (const [v, end] of [[s[0], i * 2], [s[s.length - 1], i * 2 + 1]]) (at.get(v) ?? at.set(v, []).get(v)!).push(end)
   })
   const corners: Corner[] = [...at.entries()].sort((p, q) => p[0] - q[0]).map(([v, ends]) => onEdge.has(v) ? { ends, edge: true, normal: b.inward(verts[v][0], verts[v][1]) } : { ends, edge: false })
-  return { seams: live.map(s => s.map((v): Vec => [...verts[v]])), pieces, corners, area, rounds, settled }
+  return { seams: live.map(s => s.map((v): Vec => [...verts[v]])), pieces, corners, area, rounds, settled, still }
 }
 
 // The engine's joints: corners on the boundary stay put; inside it they stay put, or move with their seams.

@@ -308,11 +308,15 @@ export class Grower {
         edges += t.closed ? m : Math.max(0, m - 1)
       }
       if (p.relax) {
-        if (!this.relaxing) { this.frozen = true; this.relaxing = true; this.heldLength = length }
+        // Lines already held keep the length they were held at; lines still growing are held at their length now.
+        if (!this.relaxing) { if (!this.frozen) this.heldLength = length; this.frozen = true; this.relaxing = true }
       } else {
-        // Growing again after relaxing, or with the limit raised past the held length.
+        // Growing again after relaxing, or with the limit raised past the held length. Back at the limit after a
+        // relax, the lines are held where they were before it, not at the longer length they relaxed to, so
+        // switching between Relax and Grow doesn't lengthen them a little more each time.
+        const before = this.relaxing ? this.heldLength : 0
         if (this.relaxing || (this.frozen && limit > this.heldLength * 1.02)) { this.frozen = false; this.relaxing = false }
-        if (!this.frozen && limit && length >= limit && edges) { this.frozen = true; this.heldLength = Math.max(limit, length) }
+        if (!this.frozen && limit && length >= limit && edges) { this.frozen = true; this.heldLength = Math.max(limit, before || length) }
       }
       // The pushing lines stretch each edge a little past its rope every step before the rope pulls it back, so the
       // rope is shortened by however far the lines are over their held length. That holds them near it, not

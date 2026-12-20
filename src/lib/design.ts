@@ -18,20 +18,26 @@ export type Imported = { name: string; sized: SizedBy; width: number; height: nu
 export type GrowthState = { strands: Strand[]; step: number; joints?: Joint[]; hold?: Hold }
 export type Design = { settings: Settings; imported: Imported | null; custom: Path[]; state: GrowthState }
 
-let ringCache: { key: string; imported: Imported | null; rings: Polygon[] } | null = null
+// The last few frames' rings, most recent last. The same frame gets the same rings, so its boundary and its
+// relaxed cells are kept too: a change is planned against the frame before and after it, and Undo goes back to
+// the frame before, without working the cells out again.
+const ringCache: { key: string; imported: Imported | null; rings: Polygon[] }[] = []
+const RINGS_KEPT = 6
 
 export function boundaryRings(s: Settings, imported: Imported | null): Polygon[] {
   const { width: w, height: h } = s
   const m = Math.min(s.margin, marginMax(s))
   const key = `${s.shape}|${w}|${h}|${m}`
-  if (ringCache && ringCache.key === key && ringCache.imported === imported) return ringCache.rings
+  const at = ringCache.findIndex(e => e.key === key && e.imported === imported)
+  if (at >= 0) { const [hit] = ringCache.splice(at, 1); ringCache.push(hit); return hit.rings }
   let rings: Polygon[]
   if (s.shape === 'imported' && imported) {
     const kx = w / imported.width, ky = h / imported.height
     rings = imported.rings.map(ring => ring.map(([x, y]): Vec => [x * kx, y * ky]))
   } else if (s.shape === 'ellipse') rings = [ellipseRing(w / 2, h / 2, Math.max(0.5, w / 2 - m), Math.max(0.5, h / 2 - m), Math.max(w, h) / 40_000)]
   else rings = [[[m, m], [w - m, m], [w - m, h - m], [m, h - m]]]
-  ringCache = { key, imported, rings }
+  ringCache.push({ key, imported, rings })
+  if (ringCache.length > RINGS_KEPT) ringCache.shift()
   return rings
 }
 
@@ -266,6 +272,9 @@ export function planChange(d: Design, patch: Partial<Settings>, imported: Import
   const shapeChanged = next.shape !== s.shape || imported !== d.imported
   const sheetChanged = SHEET.some(k => next[k] !== s[k])
   const jigsaw = next.mode === 'jigsaw'
+  // A new frame relaxes its cells from the start while Auto relax is on, as a new cell count does, rather than
+  // working out at once every round the old frame had relaxed.
+  if (jigsaw && next.autoRelax && patch.relaxRounds === undefined && (sheetChanged || shapeChanged)) next.relaxRounds = 0
   const startChanged = next.mode !== s.mode || (jigsaw
     ? PIECES.some(k => next[k] !== s[k]) || next.seed !== s.seed || sheetChanged ||
       RELAX.some(k => next[k] !== s[k])

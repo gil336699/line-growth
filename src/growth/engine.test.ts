@@ -201,6 +201,22 @@ describe('growing less, and relaxing', () => {
     expect(reopened.strands.map(s => Array.from(s.points))).toEqual(whole.strands.map(s => Array.from(s.points)))
   })
 
+  it('holds the lines at the same length however often Relax and Grow take turns', () => {
+    const limit = lengthOf(grown({}, 0).strands) * 1.6
+    const over = { maxLength: limit }
+    const g = grown(over, 500)
+    expect(g.frozen).toBe(true)
+    const held = g.hold!.length
+    for (let round = 0; round < 4; round++) {
+      g.setParams(params({ maxNodes: 3000, randomness: 0.2, ...over, relax: true }))
+      for (let i = 0; i < 150; i++) g.stepOnce()
+      g.setParams(params({ maxNodes: 3000, randomness: 0.2, ...over }))
+      for (let i = 0; i < 150; i++) g.stepOnce()
+    }
+    expect(g.hold!.length / held).toBeLessThan(1.01)
+    expect(lengthOf(g.strands)).toBeLessThan(limit * 1.15)
+  })
+
   it('stops growing at the length limit, holds there, and grows on when the limit is raised', () => {
     const start = lengthOf(grown({}, 0).strands)
     const limit = start * 2

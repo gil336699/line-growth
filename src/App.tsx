@@ -66,7 +66,7 @@ function piecesOf(d: Pick<Design, 'settings' | 'imported'>, strands: Design['sta
 
 const MODES: { value: Mode; label: string; tip: string }[] = [
   { value: 'lines', label: 'Lines', tip: 'Grow lines from a start shape, or from lines you draw.' },
-  { value: 'jigsaw', label: 'Jigsaw', tip: 'Cut the shape into pieces and grow the seams between them into interlocking fingers, for laser-cut puzzles.' },
+  { value: 'jigsaw', label: 'Jigsaw', tip: 'Cut the shape into pieces and grow the seams between them into fingers, for laser-cut puzzles.' },
 ]
 
 // Brings an imported drawing within the sheet's size limits, scaling it evenly if needed.
@@ -121,14 +121,19 @@ export function App() {
   // they can be watched evening out. Only before the seams grow, since new cells start the seams again.
   // Undo and Redo hold it, so they can step back past it, until Auto relax is pressed or a setting changes.
   const [relaxHeld, setRelaxHeld] = useState(false)
-  // Auto relax runs until it's stopped (or a forgotten one reaches the most rounds), settled or not.
+  // Auto relax runs until it's stopped (or a forgotten one reaches the most rounds), settled or not. Once the cells
+  // are still, more rounds would change nothing, so it waits there for Stop.
   const cellsRelaxing = cut !== null && s.autoRelax && !relaxHeld && cut.rounds < LIMITS.relaxRounds[1] && !growth.running && design.state.step === 0
+  const cellsStill = cellsRelaxing && cut.still
+  // The seams are still moving while they grow or the cells relax; a thin spot then is only passing, so it's
+  // warned about (in red) once they stop.
+  const moving = growth.running || (cellsRelaxing && !cellsStill)
   const changeSettings = growth.change
   useEffect(() => {
-    if (!cellsRelaxing) return
+    if (!cellsRelaxing || cellsStill) return
     const timer = setTimeout(() => changeSettings({ relaxRounds: s.relaxRounds + 1 }, 'relaxRounds'), CELL_ROUND_MS)
     return () => clearTimeout(timer)
-  }, [cellsRelaxing, s.relaxRounds, changeSettings])
+  }, [cellsRelaxing, cellsStill, s.relaxRounds, changeSettings])
   // When it stops by itself, say how it ended.
   const wasRelaxing = useRef(false)
   useEffect(() => {
@@ -183,16 +188,22 @@ export function App() {
   // confirmed.
   const change = useCallback((patch: Partial<Settings>, key: string | null = null) => {
     setRelaxHeld(false)
-    // In a jigsaw (not leaving it), what starts again is the pieces.
-    const pieces = jigsaw && patch.mode === undefined
-    guard(unsaved && discards(patch), pieces ? {
+    // A change that starts the growth again, or a new mode, clears the last run's message ("Settled", "Paused").
+    const restarts = patch.mode !== undefined || discards(patch)
+    const run = () => { if (restarts) setStatus(null); changeDesign(patch, key) }
+    // In a jigsaw (not leaving it), what starts again is the pieces; a mode switch says which mode it goes to.
+    guard(unsaved && discards(patch), patch.mode === 'lines' ? {
+      title: 'Leave the jigsaw?', confirm: 'Switch to Lines',
+      body: 'Lines mode grows new lines in the shape, replacing the seams grown so far. Undo brings them back.', run,
+    } : patch.mode === 'jigsaw' ? {
+      title: 'Make a jigsaw?', confirm: 'Switch to Jigsaw',
+      body: 'Jigsaw mode cuts the shape into pieces, replacing the lines grown so far. Undo brings them back.', run,
+    } : jigsaw ? {
       title: 'Cut new pieces?', confirm: 'Cut new pieces',
-      body: 'A new frame, sheet size, cell count, layout, relax round or corner setting cuts new pieces, and the seams grown so far start again. Undo brings them back.',
-      run: () => changeDesign(patch, key),
+      body: 'A new frame, sheet size, cell count, layout, relax round or corner setting cuts new pieces, and the seams grown so far start again. Undo brings them back.', run,
     } : {
       title: 'Start the lines again?', confirm: 'Start again',
-      body: 'A new mode, boundary shape or start shape grows from the start, replacing the lines grown so far. Undo brings them back.',
-      run: () => changeDesign(patch, key),
+      body: 'A new boundary shape or start shape grows from the start, replacing the lines grown so far. Undo brings them back.', run,
     })
   }, [guard, unsaved, discards, changeDesign, setRelaxHeld, jigsaw])
 
@@ -421,13 +432,13 @@ export function App() {
       : s.autoTune
         ? 'Lines are packed too tightly to move freely. Raise Max nodes: Auto tune then makes the lines finer, with room to move.'
         : 'Lines are packed too tightly to move freely. Make the segment length, repel radius and step size smaller together, and raise Max nodes.')
-  const statusText = status?.text ?? (strained || (cellsRelaxing ? `Relaxing cells · round ${s.relaxRounds}${cut?.settled ? ' · settled, press P to stop' : ''}` : growth.stopping ? 'Stopping after the current step…'
+  const statusText = status?.text ?? (strained || (cellsRelaxing ? `Relaxing cells · round ${cut?.rounds ?? s.relaxRounds}${cellsStill ? ' · still: the cells have stopped moving, press P to stop' : cut?.settled ? ' · settled, press P to stop' : ''}` : growth.stopping ? 'Stopping after the current step…'
     : growth.running ? `${growth.relaxing ? 'Relaxing without growing, until you press Stop' : stats.settling ? (jigsaw ? 'Relaxing the seams' : 'Settling at max nodes') : stats.filled ? (s.autoTune ? 'Filled the shape; raise Max nodes for finer lines' : 'Filled at this segment length, settling') : 'Growing'} · ${counts}` : counts))
 
   return <main className="studio">
     <TooltipLayer />
     <div className="stage">
-      <Stage strands={strands} colors={colors} pieces={pieces} mark={measured && measured.narrowest < s.boardThickness ? measured.at : null} rings={rings} boundary={boundary} settings={s} tool={activeTool} frameRef={frameRef} controlRef={stageRef}
+      <Stage strands={strands} colors={colors} pieces={pieces} mark={measured && !moving && measured.narrowest < s.boardThickness ? measured.at : null} rings={rings} boundary={boundary} settings={s} tool={activeTool} frameRef={frameRef} controlRef={stageRef}
         onDraw={path => { growth.draw(path); setStatus(null) }} onErase={index => { growth.erase(index); setStatus({ text: 'Removed a line. Undo brings it back.' }) }}
         onZoom={setZoom} onNotice={text => setStatus({ text })} onSpaceTap={() => { if (!pending && !showHelp) toggleGrow() }} />
     </div>
@@ -445,10 +456,10 @@ export function App() {
         { id: 'style', label: 'Style', title: 'Line width, colours, and whether the boundary and nodes show.' },
         { id: 'file', label: 'File', title: 'Save or open a project, and export SVG, DXF or PNG.', badge: unsaved ? 'unsaved changes' : undefined },
       ]} />
-      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} narrowest={measured?.narrowest ?? null} /></TabPanel>
+      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} narrowest={measured?.narrowest ?? null} moving={moving} /></TabPanel>
       <TabPanel idBase="design" id="shape" value={tab}>
         <ShapePanel s={s} imported={design.imported} customCount={design.custom.length} change={change} onImport={importSvg}
-          seams={cut?.seams.length ?? 0} pieces={cut?.pieces.length ?? 0} rounds={cut?.rounds ?? 0} settled={cut?.settled ?? false} relaxing={cellsRelaxing} autoRelax={s.autoRelax && !relaxHeld}
+          seams={cut?.seams.length ?? 0} pieces={cut?.pieces.length ?? 0} rounds={cut?.rounds ?? 0} settled={cut?.settled ?? false} still={cut?.still ?? false} relaxing={cellsRelaxing} autoRelax={s.autoRelax && !relaxHeld}
           onAutoRelax={toggleAutoRelax} onShuffle={shuffle} />
       </TabPanel>
       <TabPanel idBase="design" id="style" value={tab}><StylePanel s={s} change={change} /></TabPanel>
@@ -480,7 +491,7 @@ export function App() {
     </div>
 
     <aside className="inspector side-panel glass" aria-label="Measurements">
-      <Inspector s={s} stats={stats} boundaryLength={boundary.length} boundaryPoints={boundaryPoints} jigsaw={measured} />
+      <Inspector s={s} stats={stats} boundaryLength={boundary.length} boundaryPoints={boundaryPoints} jigsaw={measured} moving={moving} />
     </aside>
 
     {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}

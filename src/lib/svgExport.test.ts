@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Strand } from '../growth/engine'
 import type { Polygon } from '../growth/geometry'
 import { DEFAULTS, sanitizeSettings } from './settings'
-import { exportContents, fillPath, growthSvg, MAX_PATH_SEGMENTS, strandPath, strandPaths } from './svgExport'
+import { exportContents, fillPath, growthSvg, laserSvg, MAX_PATH_SEGMENTS, strandPath, strandPaths } from './svgExport'
 
 const circle = (n: number, closed = true): Strand => {
   const points = new Float64Array(n * 2)
@@ -128,5 +128,16 @@ describe('SVG export', () => {
     // A boundary without holes leaves the fill as the line's own path.
     const plain = growthSvg([flower(200)], [square(0, 0, 200, 200)], { ...DEFAULTS, showBoundary: false, fill: true })
     expect(plain).toContain(`<path d="${fillPath(flower(200), true)}"/>`)
+  })
+})
+
+describe('Laser SVG', () => {
+  it('cuts holes first and every outline of a frame last, even a frame of two shapes apart', () => {
+    const rect = (x0: number, y0: number, x1: number, y1: number): Polygon => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    const rings = [rect(0, 0, 100, 100), rect(120, 0, 220, 100), rect(20, 20, 40, 40).reverse()]
+    const seam = (x: number): Strand => ({ closed: false, points: Float64Array.from([x, 0, x, 100]) })
+    const svg = laserSvg([seam(60), seam(170)], rings, sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', width: 220, height: 100 }))
+    const paths = [...svg.matchAll(/<path( id="([^"]+)")? d="/g)].map(m => m[2] ?? 'seam')
+    expect(paths).toEqual(['hole-2', 'seam', 'seam', 'frame-0', 'frame'])
   })
 })

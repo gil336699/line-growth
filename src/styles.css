@@ -379,7 +379,7 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   /* Pinch zooms on phones, so the bar keeps only the fit button. */
   .zoom-step, .floating-bar .bar-divider { display: none; }
   .timeline { flex-wrap: wrap; }
-  .timeline-status { order: 5; flex-basis: 100%; padding: 2px 4px 0; }
+  .timeline-status { order: 5; flex-basis: 100%; padding: 2px 4px 0; white-space: normal; line-height: 1.3; }
   .help-card dl div { grid-template-columns: 112px 1fr; }
 }
 

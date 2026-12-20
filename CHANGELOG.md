@@ -1,5 +1,15 @@
 # Line Growth Changelog
 
+## 1.6.1 2026-12-20
+
+- **Honest about locking.** Only seams that hook back hold two pieces together. Measured on 40-piece puzzles, 1–3 seams in 100 lock at Classic, about 1 in 5 at Coral and 5 in 6 at Maze. The look tips, the Growth tip and the README now say so, and Classic suggests a tray or the frame. 1.6.0 said Classic pieces lock together.
+- **Relax keeps the seams' length.** Switching between Relax and Grow used to lengthen the seams a little more each time (three turns lengthened them by a quarter). Now they stay at the length Growth sets.
+- **Auto relax waits once the cells are still.** Once no point moves 0.1 % of a piece in a round (about round 100 at 40 cells), it stops counting rounds and says so, until you press Stop. A long Auto relax used to make a reload, an opened file or a new size freeze the page for seconds while every round was worked out again. A new frame now relaxes from the start while Auto relax is on, as a new cell count does.
+- **No uncut patches.** In a rare layout (about 1 in 3,600, unrelaxed), a tiny piece could drop out of the cut, leaving a patch with no seam round it. It's kept now.
+- **A frame of separate shapes cuts right.** In the Laser SVG, a second outline in an imported frame used to be cut first, as if it were a hole, so its pieces came loose early. Holes are cut first and every outline last.
+- **No red warnings while the seams move.** As cells relax and seams grow, they pass close to each other and the frame for a moment, so the narrowest part dipped below the board's thickness and the red ring and warning flickered on and off. The narrowest part still updates, with "so far", and is checked against the board once the seams stop.
+- **Clearer readouts and words.** Lengths keep their number and unit on one line when a hint wraps ("3 mm", not "3" and "mm" on two lines). Nodes reads "1,728 (limit 1,449)" when straight seams start with more nodes than they need, as at Waves, not "1,728 of 1,449". Switching modes asks "Leave the jigsaw?" or "Make a jigsaw?" and clears the last run's message. On phones a long status wraps instead of running off the edge. The Laser SVG tip has the cuts in the right order (holes first), LightBurn's Line mode, a kerf of 0.1–0.3 mm, and the narrowest part notes the wood is about one kerf narrower. The thin-part advice says "at least" and to check again, and the podocyte tip is more exact.
+
 ## 1.6.0 2026-12-20
 
 - **Jigsaw mode.** Switch **Lines | Jigsaw** at the top of the panel. The frame (a rectangle, an ellipse or an imported shape, holes and all) is cut into Voronoi cells, one per piece, and the seams between them grow by differential growth into fingers that lock the pieces together, then stop by themselves once they've settled. Four looks on the Grow tab, **Waves**, **Classic**, **Coral** and **Maze**, set **Growth** at 5, 25, 50 and 100 %; **Finger width** sets how wide the fingers are, and every regular control still works. The recipe came from a full factorial study of the forces: at every look, 40 pieces in a 200 mm disc settle with no sharp kinks, pieces between 23 and 34 mm across, in 7 to 22 s.
