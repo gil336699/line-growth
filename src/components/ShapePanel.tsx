@@ -3,7 +3,7 @@ import type { CellPosition } from '../growth/cells'
 import type { StartShape } from '../growth/seeds'
 import type { Imported } from '../lib/design'
 import { matchPreset, presetSize, SHEET_PRESETS } from '../lib/presets'
-import { LIMITS, marginMax, type BoundaryShape, type Corners, type Settings } from '../lib/settings'
+import { LIMITS, marginMax, type BoundaryShape, type Corners, type EdgeCorners, type Settings } from '../lib/settings'
 import { formatLength, pixelSize, type Units } from '../lib/units'
 import { AnchorField, Button, LengthField, NumberField, RangeField, Section, Segmented, type Option } from './Controls'
 import type { Change } from './GrowPanel'
@@ -42,8 +42,12 @@ const POSITIONS: Option<CellPosition>[] = ([
 ] as const).map(([value, label, where, toward]) => ({ value, label, tip: `${label}: the cells start ${where} of the boundary and burst out ${toward}.` }))
 
 const CORNERS: Option<Corners>[] = [
-  { value: 'move', label: 'Move', tip: 'Corners where three or more pieces meet move with their seams and find their own place as the seams relax, for rounder, more even joints. Corners on the boundary stay put.' },
-  { value: 'fixed', label: 'Fixed', tip: 'Corners stay where the Voronoi cells put them, so the pieces keep their layout exactly while the seams grow between them.' },
+  { value: 'move', label: 'Move', tip: 'Corners where three or more pieces meet move with their seams and find their own place as the seams relax, for rounder, more even joints.' },
+  { value: 'fixed', label: 'Fixed', tip: 'Corners inside the frame stay where the Voronoi cells put them, so the pieces keep their layout while the seams grow between them.' },
+]
+const EDGE_CORNERS: Option<EdgeCorners>[] = [
+  { value: 'slide', label: 'Slide', tip: 'Where a seam meets the frame, the point slides along the frame, never off it, as the seams relax, up to Slide up to from where the cells put it, so the seam meets the frame squarely and the fingers beside the frame come out wider.' },
+  { value: 'fixed', label: 'Fixed', tip: 'Where a seam meets the frame, the point stays where the Voronoi cells put it.' },
 ]
 
 const ASSUMED = {
@@ -124,7 +128,11 @@ export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, c
           onClick={onAutoRelax}><Icon name={relaxing ? 'pause' : 'play'} />Auto relax</Button>
         <Button tip="Scatter a new set of cells from a new random seed. The seed is on the Grow tab." onClick={onShuffle}><Icon name="dice" />New layout</Button>
       </div>
-      <Segmented label="Corners" options={CORNERS} value={s.corners} onChange={corners => change({ corners }, 'corners')} />
+      <Segmented label="Inside corners" options={CORNERS} value={s.corners} onChange={corners => change({ corners }, 'corners')} />
+      <Segmented label="Edge corners" options={EDGE_CORNERS} value={s.edgeCorners} onChange={edgeCorners => change({ edgeCorners }, 'edgeCorners')} />
+      {s.edgeCorners === 'slide' && <LengthField label="Slide up to" mm={s.slideReach} min={LIMITS.slideReach[0]} max={LIMITS.slideReach[1]} units={s.units} dpi={s.dpi} small
+        tip="How far along the frame a corner can slide from where the Voronoi cells put it. About one finger width lets the seams meet the frame squarely, with wider fingers there. Much farther, the seams beside a crowded frame drag their corners along it until they lie along the frame, and the pieces round the edge become strips. It follows the finger width, and can change while the seams grow."
+        onChange={slideReach => change({ slideReach }, 'slideReach')} />}
       <p className="hint">{pieces} pieces, {seams} seams to grow. {relaxing ? (still ? `Round ${rounds}: still, the cells have stopped moving, so more rounds would change nothing. Press Auto relax to stop.` : settled ? `Round ${rounds}: settled, each point now moves under 1 % of a piece a round. Press Auto relax to stop.` : `Relaxing: round ${rounds}.`) : still ? `Relaxed ${rounds} rounds, until the cells stopped moving.` : settled ? `Relaxed ${rounds} rounds, settled.` : rounds ? `Relaxed ${rounds} ${rounds === 1 ? 'round' : 'rounds'}; press Auto relax to go on.` : 'Not relaxed yet: the cells are as scattered.'}</p>
     </Section>}
 

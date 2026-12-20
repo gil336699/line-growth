@@ -290,17 +290,21 @@ describe('the jigsaw', () => {
 
   it('cuts new pieces when the cells change, and changes the fingers while they grow', () => {
     const d = grow(jigsaw(), 30)
-    for (const patch of [{ pieceCount: 25 }, { autoRelax: false, relaxRounds: 3 }, { corners: 'fixed' as const }, { seed: 2 }]) {
+    for (const patch of [{ pieceCount: 25 }, { autoRelax: false, relaxRounds: 3 }, { corners: 'fixed' as const }, { edgeCorners: 'fixed' as const }, { seed: 2 }]) {
       const plan = planChange(d, patch)
       expect(plan.design.state.step).toBe(0)
       expect(plan.discards).toBe(true)
     }
     // Auto relax off at the rounds it took leaves the same pieces.
-    for (const patch of [{ jigsawGrowth: 80 }, { fingerWidth: 7 }, { autoRelax: false, relaxRounds: jigsawOf(d).rounds }]) {
+    for (const patch of [{ jigsawGrowth: 80 }, { fingerWidth: 7 }, { slideReach: 9 }, { autoRelax: false, relaxRounds: jigsawOf(d).rounds }]) {
       const plan = planChange(d, patch)
       expect(plan.design.state).toBe(d.state)
       expect(plan.discards).toBe(false)
     }
+    // How far the corners on the frame slide follows the finger width, and reaches the growth.
+    const wider = planChange(d, { fingerWidth: d.settings.fingerWidth * 2 }).design.settings
+    expect(wider.slideReach).toBeCloseTo(d.settings.slideReach * 2, 9)
+    expect(growthParams(wider).slideLimit).toBe(wider.slideReach)
   })
 
   it('reopens a grown jigsaw with its corners joined, and it grows on the same way', () => {
@@ -310,6 +314,18 @@ describe('the jigsaw', () => {
     expect(grow(back, 20).state.strands.map(s => Array.from(s.points))).toEqual(grow(d, 20).state.strands.map(s => Array.from(s.points)))
     expect(back.note).toBeUndefined()
     expect(pieceOutlines(back, back.state.strands, back.state.joints)).not.toBeNull()
+  })
+
+  it('opens files from before corners on the frame could slide with those corners fixed, as they were made', () => {
+    const d = grow(jigsaw(), 10)
+    expect(d.state.joints!.some(j => j.slide && j.home)).toBe(true)
+    const data = JSON.parse(serializeProject(d))
+    delete data.settings.edgeCorners
+    delete data.growth.joints
+    const back = parseProject(JSON.stringify(data))
+    expect(back.settings.edgeCorners).toBe('fixed')
+    expect(back.state.joints!.some(j => j.slide)).toBe(false)
+    expect(back.state.joints!.filter(j => j.normal).every(j => j.fixed)).toBe(true)
   })
 
   it('keeps the seams of a file whose pieces come out differently, but draws no pieces from them, and says so', () => {

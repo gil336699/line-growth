@@ -44,20 +44,23 @@ function readLines(raw: unknown, what: string): { closed: boolean; points: numbe
 }
 
 // A jigsaw's joints: each a list of line ends (line × 2, + 1 for its last node) that stay together, fixed or free,
-// and for a corner on the boundary the way into the shape. Any that name a line the file doesn't have are damaged.
+// and for a corner on the boundary the way into the shape and whether it slides along the boundary. Any that name a line the file doesn't have are damaged.
 function readJoints(raw: unknown, lines: number): Joint[] | null {
   if (raw === undefined) return null
   const damaged = () => new ProjectError('The jigsaw corners in this project file are damaged.')
   if (!Array.isArray(raw)) throw damaged()
   return raw.map(item => {
-    const j = item as { ends?: unknown; fixed?: unknown; normal?: unknown }
+    const j = item as { ends?: unknown; fixed?: unknown; normal?: unknown; slide?: unknown; home?: unknown }
     if (!j || typeof j !== 'object' || !Array.isArray(j.ends) || !j.ends.length) throw damaged()
     const ends = j.ends.map(e => {
       if (!Number.isInteger(e) || (e as number) < 0 || (e as number) >= lines * 2) throw damaged()
       return e as number
     })
-    const normal = Array.isArray(j.normal) && j.normal.length === 2 && j.normal.every(n => typeof n === 'number' && Number.isFinite(n)) ? [j.normal[0], j.normal[1]] as [number, number] : undefined
-    return normal ? { ends, fixed: Boolean(j.fixed), normal } : { ends, fixed: Boolean(j.fixed) }
+    const pair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n)) ? [v[0], v[1]] as [number, number] : undefined
+    const normal = pair(j.normal), home = pair(j.home)
+    if (!normal) return { ends, fixed: Boolean(j.fixed) }
+    if (j.slide !== true || j.fixed) return { ends, fixed: Boolean(j.fixed), normal }
+    return home ? { ends, fixed: false, normal, slide: true, home } : { ends, fixed: false, normal, slide: true }
   })
 }
 
@@ -68,6 +71,8 @@ export function parseProject(text: string): Design & { note?: string } {
   if (!data || typeof data !== 'object' || data.schema !== SCHEMA) throw new ProjectError('This file is not a Line Growth project.')
   if (typeof data.version !== 'number' || data.version > VERSION) throw new ProjectError('This project was made by a newer version of Line Growth. Update the app to open it.')
   let settings = sanitizeSettings(data.settings)
+  // Files from before edge corners could slide kept them fixed, and their saved corners say so.
+  if (!(data.settings && typeof data.settings === 'object' && 'edgeCorners' in data.settings)) settings = { ...settings, edgeCorners: 'fixed' }
   let imported: Imported | null = null
   const im = data.imported as Record<string, unknown> | null | undefined
   if (im && typeof im === 'object') {
@@ -91,7 +96,7 @@ export function parseProject(text: string): Design & { note?: string } {
     // A jigsaw saved without its corners: they come from the pieces when the seams match them, else it starts again.
     const j = jigsawOf(base)
     if (j.seams.length !== strands.length) return { ...base, state: resetState(base) }
-    joints = jigsawJoints(j, settings.corners === 'move')
+    joints = jigsawJoints(j, settings.corners === 'move', settings.edgeCorners === 'slide')
   }
   // The length lines that stopped growing are held at; older files have none, and the lines take it up again.
   const h = growth?.hold as { length?: unknown; relax?: unknown } | undefined

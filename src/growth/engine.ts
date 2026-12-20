@@ -22,6 +22,9 @@ export type GrowthParams = {
   endDamping?: number
   /** 0–1: how much of the way to its direction a joint's neighbouring node moves each step. JOINT_STEER if left out. */
   jointSteer?: number
+  /** mm: how far along the edge a sliding joint may go from its home (where it started); no limit when not set.
+   * Left free, the seams beside a crowded edge drag their joints along it until they lie along the edge. */
+  slideLimit?: number
   /** mm: the closest two lines may come, or two parts of one line further apart along it. Closer, they're pushed apart
    * firmly, so no gap between lines, and no finger of a jigsaw piece, ends up narrower. Nodes beside a joint are
    * left out, as lines must meet there. 0 or left out: no limit beyond the repulsion. */
@@ -48,7 +51,11 @@ export type GrowthParams = {
 // normal, the joint is on an edge and its lines leave into the side the normal points to, one straight along it,
 // two at 60° from the edge, and so on. Each line's node next to the joint is steered toward its direction, so no
 // line leaves at a sharp angle or doubles back, and the pieces between them have no spikes or cusps there.
-export type Joint = { ends: number[]; fixed: boolean; normal?: [number, number] }
+//
+// A sliding joint (slide, on the edge, never fixed) moves along the edge and nowhere else: it moves as a free one
+// does, then goes back to the nearest point of the edge, so only the part of its move along the edge counts. Its
+// lines leave into the shape from where it is now, so normal is only where it started.
+export type Joint = { ends: number[]; fixed: boolean; normal?: [number, number]; slide?: boolean; home?: [number, number] }
 export const JOINT_STEER = 0.3 // how much of the way to its line out a joint's neighbouring node moves each step
 export const GAP_PUSH = 0.5 // how much of the way out of a too-close pair each node moves each step
 // Two nodes of one line count as facing each other, not as neighbours along it, only when the line between them is
@@ -342,6 +349,7 @@ export class Grower {
     // group pushes other nodes away, so a corner where three seams meet pushes as one node, not three.
     const joints = this.joints
     let tied: Uint8Array | null = null, pinned: Uint8Array | null = null, mates: Int32Array | null = null, ghost: Uint8Array | null = null
+    let sliding: Uint8Array | null = null
     let edgeScale: Float32Array | null = null
     let jointNodes: number[][] = []
     const jointStarts: number[] = []
@@ -377,6 +385,7 @@ export class Grower {
         nodes.forEach((k, i) => {
           tied![k] = 1
           if (j.fixed) pinned![k] = 1
+          else if (j.slide) (sliding ??= new Uint8Array(n))[k] = 1
           if (i > 0) ghost![k] = 1
           mates![k] = nodes[(i + 1) % nodes.length] === k ? -1 : nodes[(i + 1) % nodes.length]
         })
@@ -576,9 +585,10 @@ export class Grower {
       const TAU = Math.PI * 2
       const wrap = (a: number) => a - TAU * Math.floor((a + Math.PI) / TAU)
       let directions: number[]
-      if (j.normal) {
+      const normal = j.slide && !this.boundary.empty ? this.boundary.inward(cx, cy) : j.normal
+      if (normal) {
         // Into the shape, spread across the half-turn either side of the normal, in the arms' order across it.
-        const face = Math.atan2(j.normal[1], j.normal[0])
+        const face = Math.atan2(normal[1], normal[0])
         arms.sort((a, b) => wrap(a.angle - face) - wrap(b.angle - face))
         directions = arms.map((_, i) => face - Math.PI / 2 + ((i + 1) * Math.PI) / (arms.length + 1))
       } else {
@@ -612,12 +622,12 @@ export class Grower {
     })
 
     // Move every node at once, then bring any that left the shape back to its nearest edge. Fixed ends stay
-    // exactly where they are, even on the edge.
+    // exactly where they are, even on the edge, and sliding ends go back onto the edge wherever they moved.
     const b = this.boundary
     for (let k = 0; k < n; k++) {
       if (pinned && pinned[k]) { DX[k] = X[k]; DY[k] = Y[k]; continue }
       let x = X[k] + DX[k], y = Y[k] + DY[k]
-      if (!b.empty && !b.contains(x, y)) [x, y] = b.closest(x, y)
+      if (!b.empty && ((sliding && sliding[k]) || !b.contains(x, y))) [x, y] = b.closest(x, y)
       DX[k] = x; DY[k] = y // from here on, the new positions
     }
     // Held lines: pull each edge longer than the held length back to it, both ends meeting halfway (a pinned end
@@ -643,14 +653,29 @@ export class Grower {
         }
         joints.forEach((j, q) => {
           const nodes = jointNodes[q]
-          if (nodes.length < 2 || j.fixed) return
+          if (!nodes.length || j.fixed || (nodes.length < 2 && !j.slide)) return
           let mx = 0, my = 0
           for (const k of nodes) { mx += DX[k]; my += DY[k] }
           mx /= nodes.length; my /= nodes.length
+          if (j.slide && !b.empty) [mx, my] = b.closest(mx, my)
           for (const k of nodes) { DX[k] = mx; DY[k] = my }
         })
       }
     }
+    // A sliding joint goes no farther along the edge from its home than the slide limit.
+    const reachLimit = p.slideLimit
+    if (reachLimit !== undefined && reachLimit >= 0 && sliding && !b.empty) joints.forEach((j, q) => {
+      const nodes = jointNodes[q]
+      if (!j.slide || j.fixed || !j.home || !nodes.length) return
+      const home = b.along(j.home[0], j.home[1]), now = b.along(DX[nodes[0]], DY[nodes[0]])
+      if (home.ring !== now.ring) return
+      const L = b.ringLength[home.ring]
+      let shift = ((now.at - home.at) % L + L) % L
+      if (shift > L / 2) shift -= L
+      if (Math.abs(shift) <= reachLimit) return
+      const [x, y] = b.pointAt(home.ring, home.at + Math.sign(shift) * reachLimit)
+      for (const k of nodes) { DX[k] = x; DY[k] = y }
+    })
     this.held = untangle(strands, X, Y, DX, DY, n, target * SPLIT_FACTOR, mates)
     let moved = 0
     for (let k = 0; k < n; k++) { const mx = DX[k] - X[k], my = DY[k] - Y[k]; moved += mx * mx + my * my }

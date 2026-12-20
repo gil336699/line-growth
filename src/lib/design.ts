@@ -95,7 +95,7 @@ export function pieceOutlines(d: Pick<Design, 'settings' | 'imported'>, strands:
   if (d.settings.mode !== 'jigsaw') return null
   const j = jigsawOf(d)
   if (j.seams.length !== strands.length || (joints && !jigsawMatches(d, joints))) return null
-  return j.pieces.map(p => pieceRings(p, strands))
+  return j.pieces.map(p => pieceRings(p, strands, j.outline))
 }
 
 let startCache: { key: string; boundary: Boundary; paths: Path[] } | null = null
@@ -144,7 +144,7 @@ export function resetState(d: Pick<Design, 'settings' | 'imported' | 'custom'>):
 function jigsawState(d: Pick<Design, 'settings' | 'imported'>): GrowthState {
   const s = d.settings, j = jigsawOf(d)
   const strands = j.seams.map(seam => ({ closed: false, points: flat(resample(seam, false, s.segmentLength)) }))
-  return { strands, step: 0, joints: jigsawJoints(j, s.corners === 'move') }
+  return { strands, step: 0, joints: jigsawJoints(j, s.corners === 'move', s.edgeCorners === 'slide') }
 }
 
 export function growthParams(s: Settings): GrowthParams {
@@ -158,7 +158,7 @@ export function growthParams(s: Settings): GrowthParams {
   // straight seams already have that many nodes (they'd otherwise keep stretching).
   return {
     ...base, randomSplits: true, jointSteer: JIGSAW_RECIPE.steer, minGap: JIGSAW_RECIPE.gapPerRepel * s.repelRadius, settleSteps: JIGSAW_RECIPE.settleSteps,
-    maxLength: s.maxNodes * s.segmentLength * JIGSAW_RECIPE.nodeLength,
+    maxLength: s.maxNodes * s.segmentLength * JIGSAW_RECIPE.nodeLength, slideLimit: s.slideReach,
   }
 }
 
@@ -242,7 +242,7 @@ export const lineLength = (strands: Strand[]) => strands.reduce((sum, s) => {
 const SHEET = ['width', 'height', 'margin'] as const
 const START = ['start', 'startSize', 'startCount', 'cellCount', 'cellSize', 'cellGap', 'cellPosition'] as const
 // A jigsaw's pieces come from these and the sheet, so a change cuts new pieces and starts again.
-const PIECES = ['pieceCount', 'corners'] as const
+const PIECES = ['pieceCount', 'corners', 'edgeCorners'] as const
 // The rounds the cells relax: a change only cuts new pieces when the rounds it comes to differ (past the most
 // rounds, more change nothing).
 const RELAX = ['relaxRounds'] as const
@@ -268,6 +268,8 @@ function mapPoints(points: Float64Array, from: Box, to: Box, b: Boundary): Float
 export function planChange(d: Design, patch: Partial<Settings>, imported: Imported | null = d.imported): Plan {
   const s = d.settings
   const next = sanitizeSettings({ ...s, ...patch })
+  // How far corners slide along the frame is a share of the finger width, so it follows a new finger width.
+  if (next.fingerWidth !== s.fingerWidth && patch.slideReach === undefined) next.slideReach = Math.min(LIMITS.slideReach[1], Math.max(LIMITS.slideReach[0], s.slideReach * next.fingerWidth / s.fingerWidth))
   const grown = d.state.step > 0
   const shapeChanged = next.shape !== s.shape || imported !== d.imported
   const sheetChanged = SHEET.some(k => next[k] !== s[k])

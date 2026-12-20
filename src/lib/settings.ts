@@ -10,6 +10,8 @@ export type BoundaryShape = 'rect' | 'ellipse' | 'imported'
 export type Mode = 'lines' | 'jigsaw'
 // Where three or more jigsaw pieces meet: the point moves with its seams, or stays where the Voronoi put it.
 export type Corners = 'move' | 'fixed'
+// Where a seam meets the frame: the point slides along the frame as the seams relax, or stays where the Voronoi put it.
+export type EdgeCorners = 'slide' | 'fixed'
 // One colour for every line, each line its own colour from a gradient by where the line starts, or (jigsaw)
 // each piece its own soft colour, different from its neighbours'.
 export type ColorMode = 'one' | 'gradient' | 'soft'
@@ -24,10 +26,10 @@ export type Settings = {
   start: StartShape; startSize: number; startCount: number
   cellCount: number; cellSize: number; cellGap: number; cellPosition: CellPosition
   // Jigsaw: how many cells (pieces), how many rounds their points have relaxed (relaxRounds), whether Auto relax
-  // keeps relaxing them, a round at a time, until they settle (autoRelax), whether inside corners move, the finger width the seams grow to (mm), how far they grow
+  // keeps relaxing them, a round at a time, until they settle (autoRelax), whether inside corners move and edge corners slide (and how far, mm), the finger width the seams grow to (mm), how far they grow
   // (percent: 0 barely, 100 fills the shape), and the board's thickness (mm), which the measurements check the
   // narrowest gap against.
-  pieceCount: number; autoRelax: boolean; relaxRounds: number; corners: Corners; fingerWidth: number; jigsawGrowth: number; boardThickness: number
+  pieceCount: number; autoRelax: boolean; relaxRounds: number; corners: Corners; edgeCorners: EdgeCorners; slideReach: number; fingerWidth: number; jigsawGrowth: number; boardThickness: number
   // Growth. autoNodes: Auto tune picks Max nodes too; once Max nodes is set by hand, Auto tune keeps it and
   // scales the lengths to suit it.
   autoTune: boolean; autoNodes: boolean
@@ -50,7 +52,7 @@ export const DEFAULTS: Settings = {
   shape: 'ellipse', margin: 5,
   start: 'circle', startSize: 15, startCount: 5,
   cellCount: 30, cellSize: 100, cellGap: 10, cellPosition: 'center',
-  pieceCount: 40, autoRelax: true, relaxRounds: 0, corners: 'move', fingerWidth: 5.5, jigsawGrowth: 25, boardThickness: 3,
+  pieceCount: 40, autoRelax: true, relaxRounds: 0, corners: 'move', edgeCorners: 'slide', slideReach: 5.5, fingerWidth: 5.5, jigsawGrowth: 25, boardThickness: 3,
   autoTune: true, autoNodes: true,
   // Auto tune replaces these for the default sheet; they are what it picks for a 200 mm circle.
   maxNodes: 2160, stepsPerFrame: 2, segmentLength: 2.78, repelRadius: 7.22, repulsion: 1.07, alignment: 0.49, attraction: 0.47, stepSize: 0.25,
@@ -68,7 +70,7 @@ export const LIMITS = {
   width: [10, 5000], height: [10, 5000], dpi: [30, 1200],
   startSize: [1, 100], startCount: [1, 50],
   cellCount: [2, 200], cellSize: [10, 100], cellGap: [0, 50], gradientAngle: [0, 359],
-  pieceCount: [2, 400], relaxRounds: [0, MAX_RELAX_ROUNDS], fingerWidth: [0.5, 100], jigsawGrowth: [0, 100], boardThickness: [0.1, 50],
+  pieceCount: [2, 400], relaxRounds: [0, MAX_RELAX_ROUNDS], fingerWidth: [0.5, 100], slideReach: [0.1, 200], jigsawGrowth: [0, 100], boardThickness: [0.1, 50],
   maxNodes: [40, 100_000], stepsPerFrame: [1, 30],
   repulsion: SIM_RANGE.repulsion, alignment: [0, JIGSAW_ALIGNMENT_MAX], attraction: SIM_RANGE.attraction,
   randomness: [0, 1], seed: [1, 999_999], lineWidth: [0.01, 20],
@@ -94,6 +96,7 @@ export const marginMax = (s: Pick<Settings, 'width' | 'height'>) => Math.min(s.w
 const CHOICES = {
   mode: ['lines', 'jigsaw'],
   corners: ['move', 'fixed'],
+  edgeCorners: ['slide', 'fixed'],
   units: ['mm', 'in', 'pt', 'px'],
   shape: ['rect', 'ellipse', 'imported'],
   start: ['circle', 'line', 'circles', 'cells', 'outline', 'custom'],

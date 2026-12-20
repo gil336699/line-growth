@@ -14,20 +14,30 @@ export class Boundary {
   private readonly buckets: Int32Array[]
   private readonly stamp: Int32Array
   private tick = 0
+  // Each edge's ring and how far along its ring the edge starts; each ring's length and first edge.
+  private readonly eRing: Int32Array; private readonly eAt: Float64Array
+  readonly ringLength: Float64Array; private readonly ringFirst: Int32Array
 
   constructor(rings: Polygon[]) {
     this.rings = rings.filter(r => r.length >= 3)
     this.box = boxOf(this.rings)
     const n = this.rings.reduce((sum, r) => sum + r.length, 0)
     this.ex0 = new Float64Array(n); this.ey0 = new Float64Array(n); this.ex1 = new Float64Array(n); this.ey1 = new Float64Array(n)
+    this.eRing = new Int32Array(n); this.eAt = new Float64Array(n)
+    this.ringLength = new Float64Array(this.rings.length); this.ringFirst = new Int32Array(this.rings.length)
     let k = 0, length = 0
-    for (const ring of this.rings) {
+    this.rings.forEach((ring, r) => {
+      this.ringFirst[r] = k
+      let run = 0
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i], b = ring[(i + 1) % ring.length]
-        this.ex0[k] = a[0]; this.ey0[k] = a[1]; this.ex1[k] = b[0]; this.ey1[k] = b[1]; k++
-        length += Math.hypot(b[0] - a[0], b[1] - a[1])
+        this.ex0[k] = a[0]; this.ey0[k] = a[1]; this.ex1[k] = b[0]; this.ey1[k] = b[1]
+        this.eRing[k] = r; this.eAt[k] = run; k++
+        run += Math.hypot(b[0] - a[0], b[1] - a[1])
       }
-    }
+      this.ringLength[r] = run
+      length += run
+    })
     this.length = length
     const [x0, y0, x1, y1] = this.box
     const w = Math.max(1e-9, x1 - x0), h = Math.max(1e-9, y1 - y0)
@@ -110,6 +120,39 @@ export class Boundary {
       if (best <= h * h || h > span) return [px, py]
       h *= 2
     }
+  }
+
+  // Where the nearest point of the edge to (x, y) is: which ring, and how far along it from its first point.
+  along(x: number, y: number): { ring: number; at: number } {
+    if (this.empty) return { ring: -1, at: 0 }
+    const [bx0, by0, bx1, by1] = this.box
+    const outside = Math.hypot(Math.max(bx0 - x, 0, x - bx1), Math.max(by0 - y, 0, y - by1))
+    let h = Math.max(this.cw, this.ch) + outside
+    const span = Math.hypot(bx1 - bx0, by1 - by0) + outside
+    for (;;) {
+      let best = Infinity, edge = 0, along = 0
+      this.near([x - h, y - h, x + h, y + h], e => {
+        const ax = this.ex0[e], ay = this.ey0[e], ex = this.ex1[e] - ax, ey = this.ey1[e] - ay
+        const len2 = ex * ex + ey * ey || 0.000001
+        const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / len2))
+        const d = (ax + ex * t - x) ** 2 + (ay + ey * t - y) ** 2
+        if (d < best) { best = d; edge = e; along = t * Math.sqrt(len2) }
+      })
+      if (best <= h * h || h > span) return { ring: this.eRing[edge], at: this.eAt[edge] + along }
+      h *= 2
+    }
+  }
+
+  // The point `at` along ring `ring` from its first point, going round as many times as it takes.
+  pointAt(ring: number, at: number): Vec {
+    const L = this.ringLength[ring]
+    if (!(L > 0)) return [this.ex0[this.ringFirst[ring]], this.ey0[this.ringFirst[ring]]]
+    const want = ((at % L) + L) % L
+    let lo = this.ringFirst[ring], hi = lo + this.rings[ring].length - 1
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (this.eAt[mid] <= want) lo = mid; else hi = mid - 1 }
+    const ex = this.ex1[lo] - this.ex0[lo], ey = this.ey1[lo] - this.ey0[lo], len = Math.hypot(ex, ey)
+    const t = len > 0 ? Math.min(1, (want - this.eAt[lo]) / len) : 0
+    return [this.ex0[lo] + ex * t, this.ey0[lo] + ey * t]
   }
 
   // The direction into the shape from the nearest point of its edge to (x, y).

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Boundary } from './boundary'
-import { Grower, nodeCount, shareBudget, subdivide, type GrowthParams, type Strand } from './engine'
+import { Grower, nodeCount, shareBudget, subdivide, type GrowthParams, type Joint, type Strand } from './engine'
 import { ellipseRing, flat, resample, type Polygon, type Vec } from './geometry'
 
 // ---------- The Illustrator panel's step, copied from cep-extension/js/main.js as a reference ----------
@@ -246,6 +246,33 @@ describe('growing less, and relaxing', () => {
     const edges = added(random)
     expect(edges).toHaveLength(3)
     expect(edges).not.toEqual([0, 1, 2])
+  })
+})
+
+describe('a joint that slides along the edge', () => {
+  // One seam from the bottom of a box up to a fixed corner, drawn with long edges so its springs pull its free end
+  // inward and sideways, toward the rest of the line.
+  const box = new Boundary([[[0, 0], [100, 0], [100, 60], [0, 60]]])
+  const seam = (): Strand[] => [{ closed: false, points: flat(resample([[40, 0], [60, 40]], false, 2.5)) }]
+  const quiet: GrowthParams = { maxNodes: 40, segmentLength: 1, repelRadius: 4, repulsion: 0, alignment: 0.5, attraction: 0.47, stepSize: 0.5, randomness: 0, seed: 1, jointSteer: 0 }
+  const run = (first: Joint, limit?: number) => {
+    const g = new Grower(seam(), 0, { ...quiet, maxNodes: 18, slideLimit: limit }, box, [first, { ends: [1], fixed: true }])
+    for (let i = 0; i < 60; i++) g.stepOnce()
+    return [g.strands[0].points[0], g.strands[0].points[1]]
+  }
+
+  it('moves along the edge and never off it, where a free end would leave it', () => {
+    const [x, y] = run({ ends: [0], fixed: false, normal: [0, 1], slide: true })
+    expect(Math.abs(y)).toBeLessThan(1e-12)
+    expect(x).toBeGreaterThan(41)
+    const [, freeY] = run({ ends: [0], fixed: false })
+    expect(freeY).toBeGreaterThan(0.5)
+  })
+
+  it('goes no farther from its home than the slide limit', () => {
+    const [x, y] = run({ ends: [0], fixed: false, normal: [0, 1], slide: true, home: [40, 0] }, 0.75)
+    expect(Math.abs(y)).toBeLessThan(1e-12)
+    expect(x).toBeCloseTo(40.75, 9)
   })
 })
 

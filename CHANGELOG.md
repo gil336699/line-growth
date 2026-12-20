@@ -1,5 +1,11 @@
 # Line Growth Changelog
 
+## 1.7.0 2026-12-20
+
+- **Corners on the frame can slide.** The Cells section has a new choice, Edge corners: Slide or Fixed, beside Inside corners (Move or Fixed, which was Corners). A sliding corner moves along the frame and never off it, so its seam meets the frame squarely and the fingers beside the frame come out wider: at Classic in a rectangle the narrowest part went from 3.9 to 5.9 mm. Slide up to sets how far a corner can go, one finger width to start. Much farther, the seams beside a crowded frame drag their corners along until the pieces round the edge become strips. Slide is the new default; projects made before open with their corners fixed, as they were made. At Waves, where the fingers are widest, sliding makes the narrowest part a little narrower (6.8 to 6.1 mm in the default disc).
+- **Pieces follow their seams to the frame.** Each piece's stretch of frame is drawn from where its seams end now, so the pieces still fill the frame exactly in the colour fills, the SVG fills and the measurements.
+- **The README's jigsaw table is measured again.** 1.6.1's table came from an earlier build: its Classic puzzle's narrowest part was 4.4 mm, not 6.3. The new table is for sliding corners, with the fixed ones beside it.
+
 ## 1.6.1 2026-12-20
 
 - **Honest about locking.** Only seams that hook back hold two pieces together. Measured on 40-piece puzzles, 1–3 seams in 100 lock at Classic, about 1 in 5 at Coral and 5 in 6 at Maze. The look tips, the Growth tip and the README now say so, and Classic suggests a tray or the frame. 1.6.0 said Classic pieces lock together.

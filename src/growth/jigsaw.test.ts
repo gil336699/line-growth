@@ -115,4 +115,33 @@ describe('jigsaw growth', () => {
       if (move) expect(moved).toBeGreaterThan(0.1)
     })
   }
+
+  it('slides the corners on the frame along it and never off it, and the pieces follow them', () => {
+    const j = makeJigsaw(disc, { count: 20, rounds: 'auto', seed: 3 })
+    const joints = jigsawJoints(j, true, true)
+    const g = new Grower(seamsOf(j.seams, 1.1), 0, params, disc, joints)
+    const endOf = (end: number): Vec => {
+      const p = g.strands[end >> 1].points, m = p.length / 2
+      return (end & 1) ? [p[m * 2 - 2], p[m * 2 - 1]] : [p[0], p[1]]
+    }
+    const edge = joints.filter(jt => jt.slide)
+    const before = edge.map(jt => endOf(jt.ends[0]))
+    for (let i = 0; i < 300; i++) g.stepOnce()
+    const outlines = j.pieces.map(p => pieceRings(p, g.strands, j.outline))
+    const has = (q: Vec) => outlines.filter(rings => rings.some(r => r.some(v => Math.hypot(v[0] - q[0], v[1] - q[1]) < 1e-9))).length
+    let slid = 0
+    edge.forEach((jt, i) => {
+      const q = endOf(jt.ends[0]), [cx, cy] = disc.closest(q[0], q[1])
+      expect(Math.hypot(cx - q[0], cy - q[1])).toBeLessThan(1e-9) // on the frame
+      const d = Math.hypot(q[0] - before[i][0], q[1] - before[i][1])
+      slid = Math.max(slid, d)
+      // The pieces either side meet at the corner where it is now, and nothing is left where it was.
+      expect(has(q)).toBe(2)
+      if (d > 0.5) expect(has(before[i])).toBe(0)
+    })
+    expect(edge.length).toBeGreaterThan(8)
+    expect(slid).toBeGreaterThan(0.5)
+    const covered = outlines.reduce((sum, [outer, ...holes]) => sum + Math.abs(signedArea(outer)) - holes.reduce((h, r) => h + Math.abs(signedArea(r)), 0), 0)
+    expect(Math.abs(covered - j.area) / j.area).toBeLessThan(1e-3)
+  })
 })

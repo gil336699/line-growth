@@ -5,11 +5,12 @@
 // the part of the outline nearer its own point than any other, clipped to the outline with Clipper2, holes and all.
 // Where two pieces meet is a seam: one open line from corner to corner, where a corner is a point where three or
 // more pieces meet, or where a seam meets the boundary. Seams are the lines that grow. Their ends are tied at the
-// corners (engine Joint), fixed on the boundary always, and fixed or free inside it, so the pieces always tile the
-// boundary exactly: no gaps, no overlaps, each seam cut once.
+// corners (engine Joint): on the boundary fixed, or sliding along it; inside it fixed or free. Either way the pieces
+// always tile the boundary exactly: no gaps, no overlaps, each seam cut once.
 //
 // A piece is kept as the ring of seams and boundary arcs round it, so its outline can be rebuilt from the grown
-// seams at any time, for filling it in its own colour and for exporting it as a closed shape.
+// seams at any time, for filling it in its own colour and for exporting it as a closed shape. An arc runs along the
+// boundary from one seam's end to the next one's, so it follows them when those ends slide along the boundary.
 import { FillRule, unionD } from 'clipper2-ts'
 import type { Boundary } from './boundary'
 import { boxOfRings, cellsOf, clipper, fromPaths, insideRings, middle, rng, toPaths } from './cells'
@@ -25,16 +26,18 @@ export type JigsawOptions = {
   minSeam?: number // share of a piece's typical width (√ of the mean area): a seam shorter than this is closed up, and its two corners become one
 }
 
-// One part of a piece's outline: a seam, walked from its first node to its last or the other way, or a fixed
-// stretch of the boundary.
-export type PieceItem = { seam: number; reversed: boolean } | { arc: Vec[] }
+// One part of a piece's outline: a seam, walked from its first node to its last or the other way, or a stretch of
+// the boundary: arc as cut, and the outline ring it runs along and which way round (forward: the way the ring's
+// points go), so it can be walked again between where the seams on either side end now.
+export type PieceItem = { seam: number; reversed: boolean } | { arc: Vec[]; ring?: number; forward?: boolean }
 // A piece: its outer ring, then the rings round any holes of the boundary inside it.
 export type Piece = { rings: PieceItem[][]; site: Vec }
 // ends as engine Joint names: seam × 2, + 1 for its last node; normal: into the shape, for a corner on its edge
 export type Corner = { ends: number[]; edge: boolean; normal?: [number, number] }
 // rounds: how many rounds of relaxing it took; settled: whether the cells had nearly stopped moving by then;
-// still: whether they had stopped, so more rounds would change nothing and aren't worked out.
-export type Jigsaw = { seams: Vec[][]; pieces: Piece[]; corners: Corner[]; area: number; rounds: number; settled: boolean; still: boolean }
+// still: whether they had stopped, so more rounds would change nothing and aren't worked out. outline: the
+// boundary's rings the arcs run along.
+export type Jigsaw = { seams: Vec[][]; pieces: Piece[]; corners: Corner[]; area: number; rounds: number; settled: boolean; still: boolean; outline: Polygon[] }
 
 // The most rounds a layout relaxes, far past settling, where the points no longer move: Auto relax runs until it's
 // stopped, and this only keeps a forgotten one from running all day.
@@ -204,7 +207,7 @@ function mergeTiny(raw: Raw[], area: number): Raw[] {
 }
 
 export function makeJigsaw(b: Boundary, o: JigsawOptions): Jigsaw {
-  const empty: Jigsaw = { seams: [], pieces: [], corners: [], area: 0, rounds: 0, settled: true, still: true }
+  const empty: Jigsaw = { seams: [], pieces: [], corners: [], area: 0, rounds: 0, settled: true, still: true, outline: [] }
   if (b.empty) return empty
   // The outline as Clipper keeps it: outer rings positive, holes negative.
   const outline = fromPaths(unionD(toPaths(b.rings), [], FillRule.EvenOdd, PRECISION))
@@ -299,7 +302,7 @@ export function makeJigsaw(b: Boundary, o: JigsawOptions): Jigsaw {
         const t = tag((s0 + i) % n)
         let j = i
         while (j < n && tag((s0 + j) % n) === t) j++
-        if (t < 0) items.push({ arc: Array.from({ length: j - i + 1 }, (_, k): Vec => [...verts[find(ids[(s0 + i + k) % n])]]) })
+        if (t < 0) items.push(arcOn(outline, Array.from({ length: j - i + 1 }, (_, k): Vec => [...verts[find(ids[(s0 + i + k) % n])]])))
         else if (!gone(t)) items.push({ seam: renumber[t], reversed: seamOf.get(key(ids[(s0 + i) % n], ids[(s0 + i + 1) % n]))!.from !== ids[(s0 + i) % n] })
         i = j
       }
@@ -312,27 +315,101 @@ export function makeJigsaw(b: Boundary, o: JigsawOptions): Jigsaw {
     for (const [v, end] of [[s[0], i * 2], [s[s.length - 1], i * 2 + 1]]) (at.get(v) ?? at.set(v, []).get(v)!).push(end)
   })
   const corners: Corner[] = [...at.entries()].sort((p, q) => p[0] - q[0]).map(([v, ends]) => onEdge.has(v) ? { ends, edge: true, normal: b.inward(verts[v][0], verts[v][1]) } : { ends, edge: false })
-  return { seams: live.map(s => s.map((v): Vec => [...verts[v]])), pieces, corners, area, rounds, settled, still }
+  return { seams: live.map(s => s.map((v): Vec => [...verts[v]])), pieces, corners, area, rounds, settled, still, outline }
 }
 
-// The engine's joints: corners on the boundary stay put; inside it they stay put, or move with their seams.
-export const jigsawJoints = (j: Jigsaw, move: boolean): Joint[] => j.corners.map(c => c.normal ? { ends: c.ends, fixed: true, normal: c.normal } : { ends: c.ends, fixed: c.edge || !move })
+// Where a point lies along a ring: the edge nearest it (from point seg to the next), how far along the ring
+// that is from its first point, and how far the point is from it.
+function placeOn(ring: Polygon, x: number, y: number) {
+  let best = Infinity, seg = 0, at = 0, run = 0
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % ring.length]
+    const ex = bx - ax, ey = by - ay, len = Math.hypot(ex, ey)
+    const t = len > 0 ? Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (len * len))) : 0
+    const d = Math.hypot(ax + ex * t - x, ay + ey * t - y)
+    if (d < best) { best = d; seg = i; at = run + t * len }
+    run += len
+  }
+  return { seg, at, d: best, length: run }
+}
 
-// A piece's outline from the seams as they are now, ring by ring, each point once.
-export function pieceRings(piece: Piece, seams: ArrayLike<{ points: Float64Array }>): Polygon[] {
+// An arc as cut, with the ring it runs along and which way round. The way round is the one that passes the
+// arc's middle (by length) on its way from the first point to the last.
+function arcOn(outline: Polygon[], arc: Vec[]): PieceItem {
+  if (arc.length < 2 || !outline.length) return { arc }
+  let total = 0
+  for (let k = 1; k < arc.length; k++) total += Math.hypot(arc[k][0] - arc[k - 1][0], arc[k][1] - arc[k - 1][1])
+  let mid: Vec = arc[0], run = 0
+  for (let k = 1; k < arc.length; k++) {
+    const l = Math.hypot(arc[k][0] - arc[k - 1][0], arc[k][1] - arc[k - 1][1])
+    if (run + l >= total / 2 && l > 0) { const t = (total / 2 - run) / l; mid = [arc[k - 1][0] + (arc[k][0] - arc[k - 1][0]) * t, arc[k - 1][1] + (arc[k][1] - arc[k - 1][1]) * t]; break }
+    run += l
+  }
+  let ring = -1, near = Infinity
+  outline.forEach((r, i) => { const d = placeOn(r, mid[0], mid[1]).d; if (d < near) { near = d; ring = i } })
+  const r = outline[ring]
+  const a = placeOn(r, arc[0][0], arc[0][1]), m = placeOn(r, mid[0], mid[1]), c = placeOn(r, arc[arc.length - 1][0], arc[arc.length - 1][1])
+  const ahead = (from: number, to: number) => ((to - from) % a.length + a.length) % a.length
+  return { arc, ring, forward: ahead(a.at, m.at) <= ahead(a.at, c.at) }
+}
+
+// The boundary from p to q along a ring, the given way round: p, the ring's points between, then q.
+function walkRing(ring: Polygon, p: Vec, q: Vec, forward: boolean): Vec[] {
+  const n = ring.length
+  const a = placeOn(ring, p[0], p[1]), c = placeOn(ring, q[0], q[1])
+  const L = a.length, eps = L * 1e-9
+  const ahead = (from: number, to: number) => ((to - from) % L + L) % L
+  const span = forward ? ahead(a.at, c.at) : ahead(c.at, a.at)
+  const out: Vec[] = [p]
+  // Each point's distance along the ring, from its first point.
+  const cum = new Float64Array(n)
+  for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1])
+  for (let step = 0; step < n; step++) {
+    const i = forward ? (a.seg + 1 + step) % n : ((a.seg - step) % n + n) % n
+    const off = forward ? ahead(a.at, cum[i]) : ahead(cum[i], a.at)
+    if (off >= span - eps) break
+    if (off > eps) out.push([ring[i][0], ring[i][1]])
+  }
+  out.push(q)
+  return out
+}
+
+// The engine's joints. Corners on the boundary stay put, or slide along it (slide); corners inside it stay put,
+// or move with their seams (move).
+export const jigsawJoints = (j: Jigsaw, move: boolean, slide = false): Joint[] => j.corners.map(c => {
+  if (!c.normal) return { ends: c.ends, fixed: c.edge || !move }
+  if (!slide) return { ends: c.ends, fixed: true, normal: c.normal }
+  const seam = j.seams[c.ends[0] >> 1], at = (c.ends[0] & 1) ? seam[seam.length - 1] : seam[0]
+  return { ends: c.ends, fixed: false, normal: c.normal, slide: true, home: [at[0], at[1]] }
+})
+
+// A piece's outline from the seams as they are now, ring by ring, each point once. A boundary arc between two seams
+// runs from where the one before it ends now to where the one after it starts, along the outline (when given), so it
+// follows seam ends that slid; an arc whose seams end where they were cut is kept as cut.
+export function pieceRings(piece: Piece, seams: ArrayLike<{ points: Float64Array }>, outline?: Polygon[]): Polygon[] {
+  const seamPoints = (item: { seam: number; reversed: boolean }) => {
+    const p = seams[item.seam]?.points
+    const points: Vec[] = []
+    if (p) for (let k = 0; k + 1 < p.length; k += 2) points.push([p[k], p[k + 1]])
+    if (item.reversed) points.reverse()
+    return points
+  }
   return piece.rings.map(items => {
     const out: Vec[] = []
-    for (const item of items) {
+    const parts = items.map(item => 'arc' in item ? null : seamPoints(item))
+    items.forEach((item, i) => {
       let points: Vec[]
-      if ('arc' in item) points = item.arc
-      else {
-        const p = seams[item.seam]?.points
-        points = []
-        if (p) for (let k = 0; k + 1 < p.length; k += 2) points.push([p[k], p[k + 1]])
-        if (item.reversed) points.reverse()
-      }
+      if ('arc' in item) {
+        points = item.arc
+        const before = parts[(i + items.length - 1) % items.length], after = parts[(i + 1) % items.length]
+        const ring = outline && item.ring !== undefined && item.ring >= 0 ? outline[item.ring] : undefined
+        if (ring && items.length > 1 && before?.length && after?.length) {
+          const p = before[before.length - 1], q = after[0], a = item.arc[0], c = item.arc[item.arc.length - 1]
+          if (p[0] !== a[0] || p[1] !== a[1] || q[0] !== c[0] || q[1] !== c[1]) points = walkRing(ring, p, q, item.forward !== false)
+        }
+      } else points = parts[i]!
       for (let k = out.length ? 1 : 0; k < points.length; k++) out.push(points[k])
-    }
+    })
     if (out.length > 1 && out[0][0] === out[out.length - 1][0] && out[0][1] === out[out.length - 1][1]) out.pop()
     return out
   })
@@ -360,6 +437,10 @@ export function neighbours(j: Jigsaw): Set<number>[] {
 export const JIGSAW_RECIPE = {
   repelPerFinger: 2, segmentsPerRepel: 10, repulsion: 1.07, attraction: 0.47, alignment: 2.5, randomness: 0.05,
   stepPerSegment: 0.09, steer: 0.5, gapPerRepel: 0.325, minSeamPerPiece: 0.14,
+  // How far a corner on the frame slides along it, in finger widths. Farther lets the seams beside a crowded frame
+  // drag their corners along until they lie along the frame (at Maze, pieces round the edge became strips); one
+  // finger width gave the widest narrowest part in a study of 27 puzzles, and never narrower than fixed corners.
+  slidePerFinger: 1,
   // Line length per node, in segment lengths: Max nodes × this × the segment length is the length the seams stop
   // growing at. Just under the split length, so the seams reach it as they finish adding nodes.
   nodeLength: 1.2,
