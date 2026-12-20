@@ -156,6 +156,83 @@ describe('splitting edges', () => {
   })
 })
 
+describe('growing less, and relaxing', () => {
+  const lengthOf = (strands: Strand[]) => strands.reduce((sum, s) => {
+    const p = s.points, n = p.length / 2
+    for (let i = 0; i < (s.closed ? n : n - 1); i++) { const j = (i + 1) % n; sum += Math.hypot(p[j * 2] - p[i * 2], p[j * 2 + 1] - p[i * 2 + 1]) }
+    return sum
+  }, 0)
+  const grown = (over: Partial<GrowthParams> = {}, steps = 300) => {
+    const g = new Grower([toStrand(resample(circle(150, 150, 30, 40), true, 7), true)], 0, params({ maxNodes: 3000, randomness: 0.2, ...over }), new Boundary([square]))
+    for (let i = 0; i < steps; i++) g.stepOnce()
+    return g
+  }
+
+  it('relaxes without growing: no new nodes, and the lines keep their length while they spread out', () => {
+    const g = grown()
+    const nodes = g.nodes, before = lengthOf(g.strands)
+    g.setParams(params({ maxNodes: 3000, randomness: 0.2, relax: true }))
+    for (let i = 0; i < 600; i++) g.stepOnce()
+    expect(g.nodes).toBe(nodes)
+    expect(lengthOf(g.strands) / before).toBeGreaterThan(0.9)
+    expect(lengthOf(g.strands) / before).toBeLessThan(1.1)
+    // Growing again afterwards adds nodes as before.
+    g.setParams(params({ maxNodes: 3000, randomness: 0.2 }))
+    for (let i = 0; i < 100; i++) g.stepOnce()
+    expect(g.nodes).toBeGreaterThan(nodes)
+  })
+
+  it('relaxes until it is stopped, even with settle steps set', () => {
+    const g = grown({}, 100)
+    g.setParams(params({ maxNodes: 3000, relax: true, settleSteps: 40 }))
+    for (let i = 0; i < 400; i++) g.stepOnce()
+    expect(g.settled).toBe(false)
+  })
+
+  it('holds the lines after a save and reopen exactly as an unbroken run does', () => {
+    const limit = lengthOf(grown({}, 0).strands) * 1.6
+    const whole = grown({ maxLength: limit }, 700)
+    const half = grown({ maxLength: limit }, 350)
+    expect(half.frozen).toBe(true)
+    // Reopened from what was saved: the lines, their step, and their hold.
+    const copy = half.strands.map(s => ({ closed: s.closed, points: s.points.slice() }))
+    const reopened = new Grower(copy, half.step, params({ maxNodes: 3000, randomness: 0.2, maxLength: limit }), new Boundary([square]), [], half.hold)
+    for (let i = 0; i < 350; i++) reopened.stepOnce()
+    expect(reopened.strands.map(s => Array.from(s.points))).toEqual(whole.strands.map(s => Array.from(s.points)))
+  })
+
+  it('stops growing at the length limit, holds there, and grows on when the limit is raised', () => {
+    const start = lengthOf(grown({}, 0).strands)
+    const limit = start * 2
+    const g = grown({ maxLength: limit }, 400)
+    expect(g.frozen).toBe(true)
+    const nodes = g.nodes
+    for (let i = 0; i < 400; i++) g.stepOnce()
+    expect(g.nodes).toBe(nodes)
+    expect(lengthOf(g.strands)).toBeLessThan(limit * 1.15)
+    g.setParams(params({ maxNodes: 3000, randomness: 0.2, maxLength: limit * 2 }))
+    for (let i = 0; i < 300; i++) g.stepOnce()
+    expect(lengthOf(g.strands)).toBeGreaterThan(limit * 1.3)
+  })
+
+  it('splits long edges picked at random, once each, when the budget runs short, not the first along the line', () => {
+    const line = () => [toStrand(Array.from({ length: 11 }, (_, i): Vec => [10 + i * 20, 50]), false)]
+    const added = (strands: Strand[]) => {
+      // Which of the 10 edges got new nodes: new points sit between whole multiples of 20 from x = 10.
+      const xs = Array.from(strands[0].points).filter((_, k) => k % 2 === 0)
+      return [...new Set(xs.filter(x => (x - 10) % 20 !== 0).map(x => Math.floor((x - 10) / 20)))]
+    }
+    const ordered = line(), random = line()
+    subdivide(ordered, params({ maxNodes: 14 }), 0)
+    subdivide(random, params({ maxNodes: 14, randomSplits: true }), 0)
+    expect(added(ordered)).toEqual([0]) // depth first: the first edge takes all three
+    expect(random[0].points.length / 2).toBe(14)
+    const edges = added(random)
+    expect(edges).toHaveLength(3)
+    expect(edges).not.toEqual([0, 1, 2])
+  })
+})
+
 describe('growth step', () => {
   it('matches the Illustrator panel step for step', () => {
     const seeds: [Vec[], boolean][] = [[resample(circle(150, 150, 25, 48), true, 7 * 1.35), true], [[[40, 60], [70, 50], [90, 80]], false]]

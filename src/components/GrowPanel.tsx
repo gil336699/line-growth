@@ -1,7 +1,7 @@
 import { memo } from 'react'
-import { LIMITS, scaledRange, type Settings } from '../lib/settings'
-import { decimals, mmPerUnit, UNIT_LABEL } from '../lib/units'
-import { Button, NumberField, RangeField, Section, SwitchField } from './Controls'
+import { alignmentMax, fingerRange, LIMITS, scaledRange, type Settings } from '../lib/settings'
+import { decimals, formatLength, mmPerUnit, UNIT_LABEL } from '../lib/units'
+import { Button, LengthField, NumberField, RangeField, Section, Segmented, SwitchField, type Option } from './Controls'
 import { Icon } from './Icon'
 
 export type Change = (patch: Partial<Settings>, key?: string | null) => void
@@ -16,15 +16,55 @@ function LengthRange({ s, k, label, tip, change }: { s: Settings; k: 'segmentLen
     tip={tip} onChange={value => change({ [k]: value }, k)} />
 }
 
+// A jigsaw's looks: how far its seams grow, from gentle waves to a maze that fills the shape.
+type Look = 'waves' | 'classic' | 'coral' | 'maze' | 'custom'
+const LOOKS: (Option<Look> & { growth: number })[] = [
+  { value: 'waves', label: 'Waves', growth: 5, tip: 'Seams grow a little, into gentle waves along the cells. Sturdy and easy to put together, but the pieces don’t lock: keep them in a tray, or in the frame.' },
+  { value: 'classic', label: 'Classic', growth: 25, tip: 'Seams grow into rounded fingers and knobs that lock the pieces together.' },
+  { value: 'coral', label: 'Coral', growth: 50, tip: 'Seams branch into long fingers with round tips, like coral.' },
+  { value: 'maze', label: 'Maze', growth: 100, tip: 'Seams fill the shape with fingers of even width, interlocking like the foot processes of neighbouring podocytes, the cells that filter blood in the kidney.' },
+]
+const lookOf = (growth: number): Look => LOOKS.find(l => l.growth === growth)?.value ?? 'custom'
+
+// A jigsaw's fingers: the look, how far the seams grow, how wide the fingers are, and the board they're cut from.
+function Fingers({ s, change, narrowest }: { s: Settings; change: Change; narrowest: number | null }) {
+  const [min, max] = fingerRange(s)
+  const scale = 1 / mmPerUnit(s.units, s.dpi)
+  const thin = narrowest !== null && narrowest < s.boardThickness
+  return <Section title="Fingers" tip="How the seams grow into the fingers that lock the pieces together. Auto tune sets the forces below from these.">
+    <Segmented label="Look" options={LOOKS} value={lookOf(s.jigsawGrowth)} onChange={look => change({ jigsawGrowth: LOOKS.find(l => l.value === look)!.growth }, 'jigsawGrowth')} />
+    <RangeField label="Growth" value={s.jigsawGrowth} min={LIMITS.jigsawGrowth[0]} max={LIMITS.jigsawGrowth[1]} step={1} digits={0} suffix="%"
+      tip="How far the seams grow: at 0 % they only wave a little along the cells’ edges; at 100 % they fill the shape with fingers. Below about 15 % the pieces don’t lock together. It sets Max nodes, and can change while the seams grow."
+      onChange={jigsawGrowth => change({ jigsawGrowth: Math.round(jigsawGrowth) }, 'jigsawGrowth')} />
+    <RangeField label="Finger width" value={s.fingerWidth} min={min} max={max} step={(max - min) / 1000} digits={Math.max(1, decimals(s.units, true))} scale={scale} suffix={UNIT_LABEL[s.units]}
+      tip="The usual width of a finger, and of the gap between two. It sets the repel radius (two finger widths) and the segment length (a tenth of that), and can change while the seams grow."
+      onChange={fingerWidth => change({ fingerWidth }, 'fingerWidth')} />
+    <LengthField label="Board thickness" mm={s.boardThickness} min={LIMITS.boardThickness[0]} max={LIMITS.boardThickness[1]} units={s.units} dpi={s.dpi} small
+      tip="How thick the board you’ll cut is. A finger or neck narrower than the board is thick tends to snap, so the narrowest part is checked against it."
+      onChange={boardThickness => change({ boardThickness }, 'boardThickness')} />
+    {narrowest !== null && <p className={thin ? 'hint warning' : 'hint'}>
+      Narrowest part: {formatLength(narrowest, s.units, s.dpi, true)}{thin
+        ? `, narrower than the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick (ringed in red). Widen the fingers to about ${formatLength(Math.min(max, s.fingerWidth * s.boardThickness / Math.max(narrowest, 1e-6)), s.units, s.dpi, true)}, or lower Growth.`
+        : `, as wide as the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick, or more.`}
+    </p>}
+  </Section>
+}
+
 // Memoised: the panel only re-renders when its own props change, not on every growth frame.
-export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle }: { s: Settings; change: Change; onShuffle: () => void }) {
+export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowest = null }: { s: Settings; change: Change; onShuffle: () => void; narrowest?: number | null }) {
+  const jigsaw = s.mode === 'jigsaw'
   return <>
+    {jigsaw && <Fingers s={s} change={change} narrowest={narrowest} />}
     <Section title="Growth">
       <SwitchField label="Auto tune" checked={s.autoTune}
-        tip="Choose growth settings to suit the boundary and start shape, now and whenever either changes, as the Illustrator panel did on Capture. Max nodes then sets how fine the lines are. Turn off to keep your own."
+        tip={jigsaw
+          ? 'Set the forces below from the finger width, and Max nodes from Growth, by the recipe that grows smooth, even fingers. Turn off to set your own; the finger width still sets the lengths.'
+          : 'Choose growth settings to suit the boundary and start shape, now and whenever either changes, as the Illustrator panel did on Capture. Max nodes then sets how fine the lines are. Turn off to keep your own.'}
         onChange={autoTune => change({ autoTune }, 'autoTune')} />
       <RangeField label="Max nodes" value={s.maxNodes} min={LIMITS.maxNodes[0]} max={LIMITS.maxNodes[1]} step={1} digits={0} log
-        tip={s.autoTune
+        tip={jigsaw
+          ? 'Most points the seams can have. Growth sets it; set it by hand to grow further or less, until you change Growth again. At the limit the seams stop growing and relax, and Grow stops by itself a while later.'
+          : s.autoTune
           ? 'Most points the lines can have. With Auto tune on, raising it above Auto tune’s choice makes the lines finer: the segment length, repel radius and step size follow it, so four times the nodes gives lines half as far apart. At the limit the lines keep settling.'
           : 'Most points the lines can have. At the limit the lines keep settling. Lines also stop adding nodes when they fill the boundary; a smaller segment length makes room for more.'}
         onChange={maxNodes => change({ maxNodes: Math.round(maxNodes) }, 'maxNodes')} />
@@ -44,7 +84,7 @@ export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle }: { s: 
       <RangeField label="Attraction" value={s.attraction} min={LIMITS.attraction[0]} max={LIMITS.attraction[1]} step={0.01} digits={2}
         tip="How strongly neighbouring nodes pull toward the segment length. More keeps a line tighter and more elastic."
         onChange={attraction => change({ attraction }, 'attraction')} />
-      <RangeField label="Alignment" value={s.alignment} min={LIMITS.alignment[0]} max={LIMITS.alignment[1]} step={0.01} digits={2}
+      <RangeField label="Alignment" value={s.alignment} min={LIMITS.alignment[0]} max={alignmentMax(s)} step={0.01} digits={2}
         tip="How much each node moves toward the middle of its two neighbours. More gives smoother, less jagged curves."
         onChange={alignment => change({ alignment }, 'alignment')} />
       <LengthRange s={s} k="stepSize" label="Step size" change={change}
@@ -56,7 +96,7 @@ export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle }: { s: 
         <NumberField label="Seed" value={s.seed} min={LIMITS.seed[0]} max={LIMITS.seed[1]}
           tip="The same seed and settings always grow the same lines."
           onChange={seed => change({ seed: Math.round(seed) }, 'seed')} />
-        <Button className="icon-button" label="Shuffle seed" tip="Pick a new random seed. Lines already grown stay; new growth follows the new seed." onClick={onShuffle}><Icon name="dice" /></Button>
+        <Button className="icon-button" label="Shuffle seed" tip={s.mode === 'jigsaw' ? 'Pick a new random seed: it scatters new cells, so the pieces are cut again and the seams start over.' : 'Pick a new random seed. Lines already grown stay; new growth follows the new seed.'} onClick={onShuffle}><Icon name="dice" /></Button>
       </div>
       <p className="hint">Repulsion spreads the lines, attraction and alignment keep them smooth, and long edges split into new nodes until Max nodes. Try one change at a time while it grows.</p>
     </Section>

@@ -6,6 +6,7 @@ import type { Strand } from '../growth/engine'
 import { signedArea, type Polygon } from '../growth/geometry'
 import { num } from './format'
 import { MAX_PATH_SEGMENTS, pieceRanges, segmentCount } from './pieces'
+import type { Piece } from './render'
 import type { Settings } from './settings'
 import { smoothSegments } from './smooth'
 import { BOUNDARY_COLOR, boundaryWidth, nodeRadius } from './style'
@@ -129,17 +130,26 @@ export function fillHoles(strand: Strand, rings: Polygon[]): string {
 }
 
 // What an export will hold, in plain words, for the File tab.
-export function exportContents(s: Pick<Settings, 'showBoundary' | 'showNodes' | 'fill'>): string[] {
+export function exportContents(s: Pick<Settings, 'showBoundary' | 'showNodes' | 'fill'> & Partial<Pick<Settings, 'mode'>>): string[] {
+  if (s.mode === 'jigsaw') return ['the seams', 'the frame', ...(s.fill ? ['the pieces in their colours'] : []), ...(s.showNodes ? ['the nodes'] : [])]
   return ['the lines', ...(s.fill ? ['the fill'] : []), ...(s.showBoundary ? ['the boundary'] : []), ...(s.showNodes ? ['the nodes'] : [])]
 }
 
 // colors: each line's own colour (lib/colors.ts), written on its path, or null for the one line and fill colour.
-export function growthSvg(strands: Strand[], rings: Polygon[], s: Settings, colors: string[] | null = null): string {
+// pieces: a jigsaw's pieces, each filled in its own colour as one closed shape when Fill is on; its frame is drawn
+// with the lines, as the outer cut.
+export function growthSvg(strands: Strand[], rings: Polygon[], s: Settings, colors: string[] | null = null, pieces: Piece[] | null = null): string {
   const lw = num(s.lineWidth, 4)
+  const jigsaw = s.mode === 'jigsaw'
   let svg = `<?xml version="1.0" encoding="UTF-8"?>\n`
     + `<svg xmlns="http://www.w3.org/2000/svg" ${sizeAttributes(s)} viewBox="0 0 ${num(s.width)} ${num(s.height)}">\n`
     + `<title>Line Growth</title>\n`
-  if (s.showBoundary && rings.length) {
+  if (jigsaw && s.fill && pieces?.length) {
+    svg += `<g id="pieces" fill="${s.fillColor}" fill-rule="evenodd" stroke="none">\n`
+    for (const piece of pieces) svg += `<path fill="${piece.color}" d="${ringsPath(piece.rings)}"/>\n`
+    svg += `</g>\n`
+  }
+  if (!jigsaw && s.showBoundary && rings.length) {
     svg += `<g id="boundary" fill="none" stroke="${BOUNDARY_COLOR}" stroke-width="${num(boundaryWidth(s.lineWidth), 4)}" stroke-linejoin="round">`
       + `<path fill-rule="evenodd" d="${ringsPath(rings)}"/></g>\n`
   }
@@ -147,13 +157,14 @@ export function growthSvg(strands: Strand[], rings: Polygon[], s: Settings, colo
   // have no inside, so only closed lines are filled.
   // Each line's own colour goes on its path, or on the group of its pieces, so it stays one colour in Illustrator.
   const own = (i: number, attr: 'fill' | 'stroke') => (colors?.[i] ? ` ${attr}="${colors[i]}"` : '')
-  const filled = s.fill ? strands.map((t, i) => [t, i] as const).filter(([t]) => t.closed && t.points.length >= 6) : []
+  const filled = s.fill && !jigsaw ? strands.map((t, i) => [t, i] as const).filter(([t]) => t.closed && t.points.length >= 6) : []
   if (filled.length) {
     svg += `<g id="fill" fill="${s.fillColor}" fill-rule="nonzero" stroke="none">\n`
     for (const [strand, i] of filled) svg += `<path${own(i, 'fill')} d="${fillPath(strand, s.smoothCurves)}${fillHoles(strand, rings)}"/>\n`
     svg += `</g>\n`
   }
   svg += `<g id="lines" fill="none" stroke="${s.lineColor}" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round">\n`
+  if (jigsaw && rings.length) svg += `<path id="frame" d="${ringsPath(rings)}"/>\n`
   strands.forEach((strand, i) => {
     if (strand.points.length < 4) return
     const pieces = strandPaths(strand, s.smoothCurves)
@@ -168,4 +179,58 @@ export function growthSvg(strands: Strand[], rings: Polygon[], s: Settings, colo
     svg += `</g>\n`
   }
   return `${svg}</svg>\n`
+}
+
+// A jigsaw for a laser cutter: every cut once, as a red hairline with no fill, which laser software reads as a
+// vector cut. Holes in the boundary come first, as inner shapes; then the seams, in the order that keeps the head's
+// travel between them short, each cut from whichever end is nearer; then the outer frame last, so the pieces stay
+// put in the sheet until the end.
+export const LASER_RED = '#ff0000'
+// mm: well under the 0.001 inch (0.0254 mm) that Epilog and Universal drivers take as the widest cut line, so
+// rounding on the way through a drawing app can't tip it into an engrave; Trotec and Ponoko ask for about this.
+export const HAIRLINE = 0.01
+
+export function laserOrder(strands: Strand[]): { index: number; reversed: boolean }[] {
+  const left = new Set(strands.map((_, i) => i).filter(i => strands[i].points.length >= 4))
+  const out: { index: number; reversed: boolean }[] = []
+  let x = 0, y = 0
+  while (left.size) {
+    let best = -1, reversed = false, nearest = Infinity
+    for (const i of left) {
+      const p = strands[i].points, n = p.length
+      const a = (p[0] - x) ** 2 + (p[1] - y) ** 2, b = (p[n - 2] - x) ** 2 + (p[n - 1] - y) ** 2
+      if (a < nearest) { nearest = a; best = i; reversed = false }
+      if (b < nearest) { nearest = b; best = i; reversed = true }
+    }
+    left.delete(best)
+    out.push({ index: best, reversed })
+    const p = strands[best].points
+    ;[x, y] = reversed ? [p[0], p[1]] : [p[p.length - 2], p[p.length - 1]]
+  }
+  return out
+}
+
+const reversedStrand = (t: Strand): Strand => {
+  const p = t.points, n = p.length / 2, out = new Float64Array(p.length)
+  for (let i = 0; i < n; i++) { out[i * 2] = p[(n - 1 - i) * 2]; out[i * 2 + 1] = p[(n - 1 - i) * 2 + 1] }
+  return { closed: t.closed, points: out }
+}
+
+export function laserSvg(strands: Strand[], rings: Polygon[], s: Settings): string {
+  // Always a physical size, in inches when the units are inches and millimetres otherwise: laser software reads a
+  // size with no unit as pixels at 96 to the inch, so the px units' pixels would cut the puzzle at the wrong size.
+  const size = s.units === 'in' ? sizeAttributes(s) : sizeAttributes({ ...s, units: 'mm' })
+  let svg = `<?xml version="1.0" encoding="UTF-8"?>\n`
+    + `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 ${num(s.width)} ${num(s.height)}">\n`
+    + `<title>Line Growth jigsaw, laser cut</title>\n`
+    + `<g id="cut" fill="none" stroke="${LASER_RED}" stroke-width="${HAIRLINE}" stroke-linecap="round" stroke-linejoin="round">\n`
+  // The outline is the ring with the largest area; the others are holes, cut first as inner shapes.
+  const outer = rings.reduce((best, r, i) => (Math.abs(signedArea(r)) > Math.abs(signedArea(rings[best])) ? i : best), 0)
+  rings.forEach((r, i) => { if (i !== outer) svg += `<path id="hole-${i}" d="${ringsPath([r])}"/>\n` })
+  for (const { index, reversed } of laserOrder(strands)) {
+    const strand = reversed ? reversedStrand(strands[index]) : strands[index]
+    for (const d of strandPaths(strand, s.smoothCurves)) svg += `<path d="${d}"/>\n`
+  }
+  if (rings.length) svg += `<path id="frame" d="${ringsPath([rings[outer]])}"/>\n`
+  return `${svg}</g>\n</svg>\n`
 }

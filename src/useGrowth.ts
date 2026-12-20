@@ -28,6 +28,10 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
   const [running, setRunning] = useState(false)
   const [stopping, setStopping] = useState(false)
   const runningRef = useRef(false)
+  // Whether the run is Relax rather than Grow; the worker's params carry it.
+  const [relaxing, setRelaxing] = useState(false)
+  const relaxingRef = useRef(false)
+  const paramsFor = useCallback((s: Settings) => relaxingRef.current ? { ...growthParams(s), relax: true } : growthParams(s), [])
   const runId = useRef(0)
   const waiters = useRef<(() => void)[]>([])
   const history = useRef<History<Design>>(emptyHistory())
@@ -56,8 +60,8 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
     syncHistory()
   }, [])
   const load = useCallback((d: Design) => {
-    client.current?.load(d.state.strands, d.state.step, growthParams(d.settings), boundaryRings(d.settings, d.imported))
-  }, [])
+    client.current?.load(d.state.strands, d.state.step, paramsFor(d.settings), boundaryRings(d.settings, d.imported), d.state.joints, d.state.hold)
+  }, [paramsFor])
 
   useEffect(() => {
     const onMessage = (message: FromRunner) => {
@@ -70,7 +74,9 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
         return
       }
       const { frame } = message
-      const state: GrowthState = { strands: unpack(frame), step: frame.step }
+      // Frames carry the lines and their hold; the joints they grow with are the design's.
+      const joints = committed.current.state.joints
+      const state: GrowthState = { strands: unpack(frame), step: frame.step, ...(joints ? { joints } : {}), ...(frame.hold ? { hold: frame.hold } : {}) }
       if (message.kind === 'frame') {
         show(state, frame.settling, frame.stepsPerSecond, frame.held, frame.filled)
         // Ready for the next frame once this one is drawn, or after a moment when the browser draws no frames
@@ -93,14 +99,15 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
       }
       if (frame.step !== before) setUnsaved(true)
       if (message.reason) statusRef.current({ text: message.reason, warning: true })
+      else if (message.settled) statusRef.current({ text: 'Settled: the seams have relaxed. Export it, or press Grow to keep relaxing.' })
       waiters.current.splice(0).forEach(resolve => resolve())
     }
     const c = new GrowthClient({ onMessage })
     client.current = c
     const d = committed.current
-    c.load(d.state.strands, d.state.step, growthParams(d.settings), boundaryRings(d.settings, d.imported))
+    c.load(d.state.strands, d.state.step, paramsFor(d.settings), boundaryRings(d.settings, d.imported), d.state.joints, d.state.hold)
     return () => { c.dispose(); client.current = null }
-  }, [show])
+  }, [show, paramsFor])
 
   // Stops growing and waits for the worker's last lines, so nothing after it works from a stale copy.
   const halt = useCallback((): Promise<void> => {
@@ -132,14 +139,14 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
         return
       }
       commit({ ...next, state: live.current })
-      if (GROWTH_KEYS.some(k => next.settings[k] !== cur.settings[k])) client.current?.params(growthParams(next.settings))
+      if (GROWTH_KEYS.some(k => next.settings[k] !== cur.settings[k])) client.current?.params(paramsFor(next.settings))
       if (next.settings.stepsPerFrame !== cur.settings.stepsPerFrame) client.current?.speed(next.settings.stepsPerFrame)
     }
     const cur = current()
     const moves = planChange(cur, patch, imported === undefined ? cur.imported : imported).design.state !== cur.state || imported !== undefined
     if (moves && runningRef.current) void halt().then(apply)
     else apply()
-  }, [current, remember, commit, load, halt])
+  }, [current, remember, commit, load, halt, paramsFor])
 
   // Whether a change would start the lines again, losing grown ones, so the page can ask first.
   const discards = useCallback((patch: Partial<Settings>, imported?: Imported | null) => {
@@ -147,21 +154,23 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
     return planChange(cur, patch, imported === undefined ? cur.imported : imported).discards
   }, [current])
 
-  const play = useCallback(() => {
+  // Grow, Step and Relax: Relax runs the same forces with growth off (growth/engine's relax), so the lines spread
+  // out and smooth without getting longer, and ends by itself.
+  const start = useCallback((steps: number | null, relax: boolean) => {
     if (runningRef.current) return
-    remember(current(), null)
+    remember(current(), steps === null ? null : 'step')
+    if (relaxingRef.current !== relax) {
+      relaxingRef.current = relax
+      setRelaxing(relax)
+      client.current?.params(paramsFor(committed.current.settings))
+    }
     runningRef.current = true
     setRunning(true)
-    runId.current = client.current?.play(null, committed.current.settings.stepsPerFrame) ?? 0
-  }, [remember, current])
-
-  const step = useCallback(() => {
-    if (runningRef.current) return
-    remember(current(), 'step')
-    runningRef.current = true
-    setRunning(true)
-    runId.current = client.current?.play(1, 1) ?? 0
-  }, [remember, current])
+    runId.current = client.current?.play(steps, steps === null ? committed.current.settings.stepsPerFrame : 1) ?? 0
+  }, [remember, current, paramsFor])
+  const play = useCallback(() => start(null, false), [start])
+  const relax = useCallback(() => start(null, true), [start])
+  const step = useCallback(() => start(1, false), [start])
 
   const pause = useCallback(() => { if (runningRef.current) { setStopping(true); client.current?.stop() } }, [])
 
@@ -200,6 +209,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
   // Drawing and erasing work while lines grow: the worker takes the edit between steps.
   const draw = useCallback((path: Path) => {
     const cur = current()
+    if (cur.settings.mode === 'jigsaw') return
     remember(cur, null)
     const next = addLine(cur, path)
     commit(next)
@@ -209,7 +219,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
 
   const erase = useCallback((index: number) => {
     const cur = current()
-    if (!cur.state.strands[index]) return
+    if (!cur.state.strands[index] || cur.settings.mode === 'jigsaw') return
     remember(cur, null)
     commit(removeLine(cur, index))
     client.current?.remove(index)
@@ -220,7 +230,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
 
   return {
     design, stats, live, running, stopping, unsaved, canUndo, canRedo,
-    current, change, discards, play, step, pause, reset, undo, redo, draw, erase, replace, markSaved,
+    current, change, discards, play, relax, relaxing, step, pause, reset, undo, redo, draw, erase, replace, markSaved,
   }
 }
 

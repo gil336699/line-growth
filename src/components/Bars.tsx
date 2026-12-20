@@ -1,4 +1,5 @@
 import { memo, type ReactNode } from 'react'
+import type { JigsawMeasure } from '../lib/jigsawMeasure'
 import type { Settings } from '../lib/settings'
 import { formatLength, formatLong } from '../lib/units'
 import type { Stats } from '../useGrowth'
@@ -27,14 +28,17 @@ export function ViewBar({ tool, setTool, s, toggle, zoom, onFit, onZoom }: {
   tool: Tool; setTool: (tool: Tool) => void; s: Settings
   toggle: (key: ViewKey) => void; zoom: number; onFit: () => void; onZoom: (factor: number) => void
 }) {
+  const jigsaw = s.mode === 'jigsaw'
   return <div className="viewport-bars">
     <div className="viewport-bar-row">
       <div className="floating-bar glass" role="toolbar" aria-label="Tools">
-        {TOOLS.map(t => <Button key={t.id} pressed={tool === t.id} tip={t.tip} shortcut={t.key} label={t.label} onClick={() => setTool(t.id)}>
+        {TOOLS.map(t => <Button key={t.id} pressed={tool === t.id} tip={t.tip} shortcut={t.key} label={t.label} onClick={() => setTool(t.id)}
+          unavailable={jigsaw && t.id !== 'pan' && 'A jigsaw’s lines are its seams, tied together at the corners, so they can’t be drawn or erased. Change the pieces on the Shape tab.'}>
           <Icon name={t.icon} /><span className="compact-label">{t.label}</span></Button>)}
       </div>
       <div className="floating-bar glass" role="toolbar" aria-label="Show">
-        <Button pressed={s.showBoundary} shortcut="1" tip="Show or hide the boundary the lines grow inside. Exports include it when it’s shown." onClick={() => toggle('showBoundary')}>Boundary</Button>
+        <Button pressed={jigsaw || s.showBoundary} shortcut="1" tip="Show or hide the boundary the lines grow inside. Exports include it when it’s shown." onClick={() => toggle('showBoundary')}
+          unavailable={jigsaw && 'A jigsaw’s boundary is its frame, the outer cut, so it always shows and every export holds it.'}>{jigsaw ? 'Frame' : 'Boundary'}</Button>
         <Button pressed={s.showNodes} shortcut="2" tip="Show or hide the nodes, the points the lines are made of. Exports include them when they’re shown." onClick={() => toggle('showNodes')}>Nodes</Button>
         <span className="bar-divider" aria-hidden="true" />
         <Button className="icon-button zoom-step" label="Zoom out" shortcut="−" tip="Zoom out." onClick={() => onZoom(1 / 1.25)}><Icon name="minus" /></Button>
@@ -42,13 +46,13 @@ export function ViewBar({ tool, setTool, s, toggle, zoom, onFit, onZoom }: {
         <Button className="icon-button zoom-step" label="Zoom in" shortcut="+" tip="Zoom in." onClick={() => onZoom(1.25)}><Icon name="plus" /></Button>
       </div>
     </div>
-    <p className="view-caption"><span>{TOOL_CAPTION[tool]}</span></p>
+    <p className="view-caption"><span>{jigsaw ? 'Drag to move the view · Scroll or pinch to zoom · Space to grow' : TOOL_CAPTION[tool]}</span></p>
   </div>
 }
 
-export function Dock({ running, stopping, canGrow, onGrow, onPause, onStep, onReset, canReset, status, warning, canUndo, canRedo, onUndo, onRedo }: {
-  running: boolean; stopping: boolean; canGrow: string | false
-  onGrow: () => void; onPause: () => void; onStep: () => void; onReset: () => void; canReset: string | false
+export function Dock({ running, relaxing, stopping, canGrow, onGrow, onRelax, onPause, onStep, onReset, canReset, status, warning, canUndo, canRedo, onUndo, onRedo }: {
+  running: boolean; relaxing: boolean; stopping: boolean; canGrow: string | false
+  onGrow: () => void; onRelax: () => void; onPause: () => void; onStep: () => void; onReset: () => void; canReset: string | false
   status: ReactNode; warning: boolean; canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void
 }) {
   const busy = running && 'Pause the growth first.'
@@ -56,10 +60,12 @@ export function Dock({ running, stopping, canGrow, onGrow, onPause, onStep, onRe
     <div className="timeline glass">
       <div className="transport" role="group" aria-label="Growth">
         {running
-          ? <Button className="primary" shortcut="Space" unavailable={stopping && 'Stopping after the current step…'} tip="Pause the growth. Press Grow to carry on." onClick={onPause}>
-            <Icon name="pause" />{stopping ? 'Stopping…' : 'Pause'}</Button>
+          ? <Button className="primary" shortcut="Space" unavailable={stopping && 'Stopping after the current step…'} tip={relaxing ? 'Stop relaxing. Press Relax to carry on, or Grow to grow.' : 'Pause the growth. Press Grow to carry on.'} onClick={onPause}>
+            <Icon name="pause" />{stopping ? 'Stopping…' : relaxing ? 'Stop' : 'Pause'}</Button>
           : <Button className="primary" shortcut="Space" unavailable={canGrow} tip="Grow the lines until you pause. Settings can change while they grow." onClick={onGrow}>
             <Icon name="play" />Grow</Button>}
+        <Button shortcut="L" unavailable={busy || canGrow} tip="Relax without growing: the lines keep pushing apart and smoothing, but add no nodes and get no longer, so they spread out evenly. It runs until you press Stop." onClick={onRelax}>
+          <Icon name="relax" /><span className="compact-label">Relax</span></Button>
         <Button shortcut="S" unavailable={busy || canGrow} tip="Grow by a single step." onClick={onStep}><Icon name="step" /><span className="compact-label">Step</span></Button>
         <Button shortcut="R" unavailable={canReset} tip="Go back to the start lines. Undo brings the growth back." onClick={onReset}><Icon name="reset" /><span className="compact-label">Reset</span></Button>
       </div>
@@ -73,9 +79,28 @@ export function Dock({ running, stopping, canGrow, onGrow, onPause, onStep, onRe
 }
 
 // Memoised on the numbers it shows, so it redraws with the frame counter only.
-export const Inspector = memo(function Inspector({ s, stats, boundaryLength, boundaryPoints }: { s: Settings; stats: Stats; boundaryLength: number; boundaryPoints: number }) {
+export const Inspector = memo(function Inspector({ s, stats, boundaryLength, boundaryPoints, jigsaw = null }: {
+  s: Settings; stats: Stats; boundaryLength: number; boundaryPoints: number; jigsaw?: JigsawMeasure | null
+}) {
   const length = stats.length
   const L = (mm: number) => formatLength(mm, s.units, s.dpi, true)
+  if (s.mode === 'jigsaw') {
+    const thin = jigsaw !== null && jigsaw.narrowest < s.boardThickness
+    const rows: [string, string, string, boolean?][] = [
+      ['Sheet', `${formatLength(s.width, s.units, s.dpi)} × ${formatLength(s.height, s.units, s.dpi)}`, 'Width × height of the sheet, which is also the size of every export.'],
+      ['Pieces', jigsaw ? jigsaw.pieces.toLocaleString() : '—', 'How many pieces the puzzle has.'],
+      ['Piece size', jigsaw ? `${L(jigsaw.smallest)} – ${L(jigsaw.largest)}` : '—', 'The smallest and largest piece, as the side of a square of the same area.'],
+      ['Narrowest part', jigsaw ? `${jigsaw.narrowest >= s.repelRadius ? 'over ' : ''}${L(jigsaw.narrowest)}` : '—', `The closest two cuts come, measured between the cut lines’ centres, away from the corners where they meet: the thinnest finger or neck of any piece. Narrower than the board is thick (${L(s.boardThickness)}) tends to snap.`, thin],
+      ['Cut length', jigsaw ? formatLong(jigsaw.cut, s.units) : '—', 'Every seam once, plus the frame: what the laser cuts, to estimate its time.'],
+      ['Nodes', `${stats.nodes.toLocaleString()} of ${s.maxNodes.toLocaleString()}`, 'Points the seams are made of. New ones are added until the limit; then the seams stop growing and relax, and Grow stops by itself a while later.'],
+      ['Steps', stats.step.toLocaleString(), 'Growth steps since the straight seams.'],
+      ['Speed', stats.rate ? `${Math.round(stats.rate).toLocaleString()} steps/s` : '—', 'Steps per second while growing.'],
+    ]
+    return <section className="measurements" aria-labelledby="measure-title">
+      <h2 id="measure-title">Measurements</h2>
+      <dl>{rows.map(([term, value, tip, warn]) => <div key={term}><dt data-tip={tip} tabIndex={0}>{term}</dt><dd data-warning={warn ? true : undefined}>{value}</dd></div>)}</dl>
+    </section>
+  }
   const rows: [string, string, string][] = [
     ['Sheet', `${formatLength(s.width, s.units, s.dpi)} × ${formatLength(s.height, s.units, s.dpi)}`, 'Width × height of the sheet, which is also the size of every export.'],
     ['Nodes', `${stats.nodes.toLocaleString()} of ${s.maxNodes.toLocaleString()}`, 'Points the lines are made of. New ones are added until the limit, or until the lines fill the boundary at the segment length; then the lines keep settling.'],

@@ -1,10 +1,11 @@
 // Project files: the settings, any imported boundary, the start lines and every grown node, so a design
 // reopens exactly as it was and keeps growing the same way. Numbers are stored in full, which keeps a
 // reopened run bit for bit the same as one that never stopped.
-import type { Strand } from '../growth/engine'
+import type { Joint, Strand } from '../growth/engine'
 import type { Polygon, Vec } from '../growth/geometry'
 import type { Path } from '../growth/seeds'
-import { resetState, type Design, type Imported, type SizedBy } from './design'
+import { jigsawMatches, jigsawOf, resetState, type Design, type Imported, type SizedBy } from './design'
+import { jigsawJoints } from '../growth/jigsaw'
 import { sanitizeSettings } from './settings'
 
 export const SCHEMA = 'line-growth/project'
@@ -21,7 +22,11 @@ export function serializeProject(d: Design): string {
     settings: d.settings,
     imported: d.imported && { name: d.imported.name, sized: d.imported.sized, width: d.imported.width, height: d.imported.height, rings: d.imported.rings.map(pairs) },
     start: d.custom.map(p => ({ closed: p.closed, points: pairs(p.points) })),
-    growth: { step: d.state.step, lines: d.state.strands.map(s => ({ closed: s.closed, points: Array.from(s.points) })) },
+    growth: {
+      step: d.state.step, lines: d.state.strands.map(s => ({ closed: s.closed, points: Array.from(s.points) })),
+      ...(d.state.joints ? { joints: d.state.joints } : {}),
+      ...(d.state.hold ? { hold: d.state.hold } : {}),
+    },
   })
 }
 
@@ -38,7 +43,26 @@ function readLines(raw: unknown, what: string): { closed: boolean; points: numbe
   })
 }
 
-export function parseProject(text: string): Design {
+// A jigsaw's joints: each a list of line ends (line × 2, + 1 for its last node) that stay together, fixed or free,
+// and for a corner on the boundary the way into the shape. Any that name a line the file doesn't have are damaged.
+function readJoints(raw: unknown, lines: number): Joint[] | null {
+  if (raw === undefined) return null
+  const damaged = () => new ProjectError('The jigsaw corners in this project file are damaged.')
+  if (!Array.isArray(raw)) throw damaged()
+  return raw.map(item => {
+    const j = item as { ends?: unknown; fixed?: unknown; normal?: unknown }
+    if (!j || typeof j !== 'object' || !Array.isArray(j.ends) || !j.ends.length) throw damaged()
+    const ends = j.ends.map(e => {
+      if (!Number.isInteger(e) || (e as number) < 0 || (e as number) >= lines * 2) throw damaged()
+      return e as number
+    })
+    const normal = Array.isArray(j.normal) && j.normal.length === 2 && j.normal.every(n => typeof n === 'number' && Number.isFinite(n)) ? [j.normal[0], j.normal[1]] as [number, number] : undefined
+    return normal ? { ends, fixed: Boolean(j.fixed), normal } : { ends, fixed: Boolean(j.fixed) }
+  })
+}
+
+// note: something to tell the user about how the file opened.
+export function parseProject(text: string): Design & { note?: string } {
   let data: Record<string, unknown>
   try { data = JSON.parse(text) } catch { throw new ProjectError('This file is not a Line Growth project (it isn’t valid JSON).') }
   if (!data || typeof data !== 'object' || data.schema !== SCHEMA) throw new ProjectError('This file is not a Line Growth project.')
@@ -56,10 +80,23 @@ export function parseProject(text: string): Design {
   }
   if (settings.shape === 'imported' && !imported) settings = { ...settings, shape: 'rect' }
   const custom: Path[] = readLines(data.start, 'start lines').map(l => ({ closed: l.closed, points: toVecs(l.points) }))
-  const growth = data.growth as { step?: unknown; lines?: unknown } | undefined
+  const growth = data.growth as { step?: unknown; lines?: unknown; joints?: unknown; hold?: unknown } | undefined
   const base = { settings, imported, custom }
   const lines = readLines(growth?.lines, 'grown lines')
   const strands: Strand[] = lines.map(l => ({ closed: l.closed, points: Float64Array.from(l.points) }))
   const step = typeof growth?.step === 'number' && growth.step >= 0 ? Math.floor(growth.step) : 0
-  return { ...base, state: strands.length ? { strands, step } : resetState(base) }
+  if (!strands.length) return { ...base, state: resetState(base) }
+  let joints = readJoints(growth?.joints, strands.length)
+  if (settings.mode === 'jigsaw' && !joints) {
+    // A jigsaw saved without its corners: they come from the pieces when the seams match them, else it starts again.
+    const j = jigsawOf(base)
+    if (j.seams.length !== strands.length) return { ...base, state: resetState(base) }
+    joints = jigsawJoints(j, settings.corners === 'move')
+  }
+  // The length lines that stopped growing are held at; older files have none, and the lines take it up again.
+  const h = growth?.hold as { length?: unknown; relax?: unknown } | undefined
+  const hold = h && typeof h.length === 'number' && Number.isFinite(h.length) && h.length > 0 ? { length: h.length, relax: h.relax === true } : undefined
+  const note = settings.mode === 'jigsaw' && joints && !(jigsawOf(base).seams.length === strands.length && jigsawMatches(base, joints))
+    ? 'Its pieces come out differently in this version of Line Growth, so they aren’t filled or measured. The seams and the Laser SVG are as saved.' : undefined
+  return { ...base, state: { strands, step, ...(joints ? { joints } : {}), ...(hold ? { hold } : {}) }, ...(note ? { note } : {}) }
 }

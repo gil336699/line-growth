@@ -2,15 +2,17 @@
 // page one frame at a time, only after the page has drawn the last one, so drawing never falls behind and a
 // slow step never freezes the page.
 import { boundaryOf } from '../growth/boundary'
-import { Grower, type GrowthParams, type Strand } from '../growth/engine'
+import { Grower, type GrowthParams, type Hold, type Joint, type Strand } from '../growth/engine'
 import type { Polygon } from '../growth/geometry'
 
 export type Packed = { points: Float64Array; lengths: Int32Array; closed: Uint8Array }
-// held: nodes held back from crossing on the last step; filled: no room for more nodes at this segment length.
-export type Frame = Packed & { step: number; nodes: number; settling: boolean; filled: boolean; stepsPerSecond: number; held: number }
+// held: nodes held back from crossing on the last step; filled: no room for more nodes at this segment length;
+// hold: the length the lines are held at once they stop growing (growth/engine's Hold), null while they grow.
+export type Frame = Packed & { step: number; nodes: number; settling: boolean; filled: boolean; stepsPerSecond: number; held: number; hold: Hold | null }
 
 export type ToRunner =
-  | { kind: 'load'; lines: Packed; step: number; params: GrowthParams; rings: Polygon[] }
+  // joints: line ends tied together, as a jigsaw's seams meet at its corners.
+  | { kind: 'load'; lines: Packed; step: number; params: GrowthParams; rings: Polygon[]; joints?: Joint[]; hold?: Hold | null }
   | { kind: 'params'; params: GrowthParams }
   | { kind: 'boundary'; rings: Polygon[] }
   // steps: null grows until stopped; a number runs that many steps, as Step does.
@@ -23,7 +25,8 @@ export type ToRunner =
   | { kind: 'ack' }
 export type FromRunner =
   | { kind: 'frame'; frame: Frame }
-  | { kind: 'stopped'; run: number; reason: string; frame: Frame }
+  // settled: growth ended on its own, the lines at max nodes and relaxed (growth/engine's settled).
+  | { kind: 'stopped'; run: number; reason: string; frame: Frame; settled?: boolean }
   | { kind: 'error'; message: string }
 
 export function pack(strands: Strand[]): Packed {
@@ -64,21 +67,21 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
     const packed = pack(g.strands)
     dirty = false
     inFlight = true
-    return [{ ...packed, step: g.step, nodes: g.nodes, settling: g.settling, filled: g.filled, stepsPerSecond: run ? rate : 0, held: g.held }, [packed.points.buffer, packed.lengths.buffer, packed.closed.buffer]]
+    return [{ ...packed, step: g.step, nodes: g.nodes, settling: g.settling, filled: g.filled, stepsPerSecond: run ? rate : 0, held: g.held, hold: g.hold }, [packed.points.buffer, packed.lengths.buffer, packed.closed.buffer]]
   }
   function flush() {
     if (!grower || !dirty || inFlight) return
     const [out, transfer] = frame()
     post({ kind: 'frame', frame: out }, transfer)
   }
-  function end(reason: string) {
+  function end(reason: string, settled = false) {
     if (!run) return
     clearTimeout(run.timer)
     const id = run.id
     run = null
     rate = 0
     const [out, transfer] = frame()
-    post({ kind: 'stopped', run: id, reason, frame: out }, transfer)
+    post({ kind: 'stopped', run: id, reason, frame: out, ...(settled ? { settled } : {}) }, transfer)
   }
 
   function batch() {
@@ -94,6 +97,8 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
     while (steps < limit && (steps === 0 || now() - started < deadline)) {
       if (!g.stepOnce()) return end('There are no lines to grow. Draw one, or choose a start shape on the Shape tab.')
       steps++
+      // Growing until stopped ends by itself once the lines have settled; Step always runs its count.
+      if (current.remaining === null && g.settled) { dirty = true; return end('', true) }
     }
     const t = now()
     rateSteps += steps
@@ -117,7 +122,7 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
   function handle(message: ToRunner) {
     switch (message.kind) {
       case 'load':
-        grower = new Grower(copyStrands(unpack(message.lines)), message.step, message.params, boundaryOf(message.rings))
+        grower = new Grower(copyStrands(unpack(message.lines)), message.step, message.params, boundaryOf(message.rings), message.joints ?? [], message.hold ?? null)
         // The page already has these lines; the first frame it needs is the next change.
         dirty = false
         return
@@ -133,6 +138,8 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
         if (run) clearTimeout(run.timer)
         run = { id: message.run, remaining: message.steps, perBatch: Math.max(1, message.perBatch) }
         rateSteps = 0; rateStart = now(); rate = 0; lastBatch = 0
+        // Each run gets its full time to settle, even after one that already settled.
+        g.restartSettling()
         run.timer = setTimeout(guarded(batch), 0)
         return
       case 'stop': end(''); return

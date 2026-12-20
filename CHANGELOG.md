@@ -1,5 +1,18 @@
 # Line Growth Changelog
 
+## 1.6.0 2026-12-20
+
+- **Jigsaw mode.** Switch **Lines | Jigsaw** at the top of the panel. The frame (a rectangle, an ellipse or an imported shape, holes and all) is cut into Voronoi cells, one per piece, and the seams between them grow by differential growth into fingers that lock the pieces together, then stop by themselves once they've settled. Four looks on the Grow tab, **Waves**, **Classic**, **Coral** and **Maze**, set **Growth** at 5, 25, 50 and 100 %; **Finger width** sets how wide the fingers are, and every regular control still works. The recipe came from a full factorial study of the forces: at every look, 40 pieces in a 200 mm disc settle with no sharp kinks, pieces between 23 and 34 mm across, in 7 to 22 s.
+- **Corners that move or stay.** Where three seams meet, the corner can move as they grow, so they leave it evenly spread, about 120° apart, with no spikes or cusps; or stay fixed, so pieces stay even in size.
+- **Auto relax for the cells.** As in Voronoi Studio, the cells relax a round at a time (Lloyd's method), so you can watch scattered cells even out into rounder pieces, close to hexagons. It runs until you press **Auto relax** (P) again, or Grow; the hint says when the cells have settled. **Relax rounds** sets the count by hand, **Cells** how many pieces (2–400), and **New layout** scatters new ones.
+- **Relax, in both modes.** A new **Relax** button (L) lets lines push apart and smooth their kinks without growing: no new nodes, and no longer. It runs until you press Stop. In a test, a grown line's sharp kinks went from 35 to 10.
+- **Laser SVG.** The File tab writes a jigsaw ready to cut: every cut once, as a red hairline at real size, holes first, the seams in an order that keeps the laser's travel short, and the frame last, so pieces stay put until the end. The tab says which laser software reads red hairlines as cuts, and that no kerf offset is needed.
+- **Checked against your board.** The measurements show the pieces' sizes, the cut length and the **narrowest part** of any piece, away from the corners where seams meet. Set **Board thickness**, and a finger narrower than the board is thick is ringed in red, with the finger width that would fix it.
+- **Soft colours, one per piece.** Each piece is filled in its own soft colour, different from its neighbours, in the view, SVG and PNG.
+- **New growth, more natural.** In a jigsaw, when there isn't room for every new node, nodes go at the middle of long edges picked at random, rather than the first along each seam, so no end grows first.
+- **For apps using the engine.** `GrowthParams` has optional `maxLength`, `relax`, `randomSplits`, `jointSteer`, `minGap` and `settleSteps`, and `Grower` takes joints (line ends tied together) and a `hold`, the length lines that stopped growing are held at, so a run that is saved and continued ends exactly as one that never stopped. Left out, growth is unchanged, bit for bit.
+- **Fixes.** After **New**, opening a file no longer asks to discard the empty design.
+
 ## 1.5.0 2026-12-14
 
 - **Ends that move, for apps using the engine.** `GrowthParams` has an optional `endDamping`, from 0 to 1: how much an open line's two ends move against a node in its middle. Left out, it is 0.15 as before, bit for bit, so the app, saved projects and exports are unchanged. At 1 the ends move as freely as any node: in a test line across a square the two ends moved 108 mm between them in 300 steps, against 18 mm at 0.15, with no crossings. Gil's portfolio site uses it so the seams on its home page slide along the margin instead of staying pinned.

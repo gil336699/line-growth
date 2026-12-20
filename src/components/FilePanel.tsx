@@ -8,7 +8,7 @@ import { pixelSize } from '../lib/units'
 import { Button, Section, SwitchField } from './Controls'
 import type { Change } from './GrowPanel'
 
-export type ExportKind = 'svg' | 'dxf' | 'png'
+export type ExportKind = 'svg' | 'dxf' | 'png' | 'laser'
 
 // Memoised: the panel only re-renders when its own props change, not on every growth frame.
 export const FilePanel = memo(function FilePanel({ s, change, splitInto, unsaved, busy, fromFile, onNew, onOpen, onSave, onExport, openError }: {
@@ -30,10 +30,18 @@ export const FilePanel = memo(function FilePanel({ s, change, splitInto, unsaved
       {openError && <p className="hint error" role="alert">{openError}</p>}
     </Section>
 
-    <Section title="For Illustrator, plotters and lasers">
+    {s.mode === 'jigsaw' && <Section title="For laser cutting">
       <div className="button-row">
-        <Button tip={`The lines as paths at real size, sized in ${fileUnits}, on a page the size of the sheet. Opens in Illustrator, Inkscape, Figma and laser software.`} unavailable={busy} onClick={() => onExport('svg')}>SVG</Button>
-        <Button tip={`AutoCAD R12 DXF in ${s.units === 'in' ? 'inches' : 'millimetres'}, one polyline per line (past Illustrator’s limit, polylines that meet end to end), for CAD, plotters and CAM.`} unavailable={busy} onClick={() => onExport('dxf')}>DXF</Button>
+        <Button className="primary" tip={`Every cut once, as a red hairline with no fill, in ${fileUnits} at real size: the seams in an order that keeps the laser’s travel short, then any holes, then the frame last, so the pieces stay put until the end.`}
+          unavailable={busy} onClick={() => onExport('laser')}>Laser SVG</Button>
+      </div>
+      <p className="hint">Red hairlines, 0.01 mm wide. Epilog, Universal and Trotec drivers read them as cuts; in LightBurn, Glowforge or xTool, check the red layer is set to Cut, and some services ask for another colour. Curves are smooth when Smooth curves, below, is on. No kerf offset is needed: each seam is cut once, and the kerf (about 0.1–0.2 mm) becomes the play between pieces. If your software re-orders cuts, keep its inner-shapes-first option on. Try a test cut of a corner first.</p>
+    </Section>}
+
+    <Section title={s.mode === 'jigsaw' ? 'For Illustrator and CAD' : 'For Illustrator, plotters and lasers'}>
+      <div className="button-row">
+        <Button tip={s.mode === 'jigsaw' ? `The seams and frame as paths at real size, in ${fileUnits}, with each piece as a closed shape in its own colour underneath when Fill is on. For drawing, not cutting: the frame comes first and the fills overlap. Use Laser SVG to cut.` : `The lines as paths at real size, sized in ${fileUnits}, on a page the size of the sheet. Opens in Illustrator, Inkscape, Figma and laser software.`} unavailable={busy} onClick={() => onExport('svg')}>SVG</Button>
+        <Button tip={`AutoCAD R12 DXF in ${s.units === 'in' ? 'inches' : 'millimetres'}, one polyline per line (past Illustrator’s limit, polylines that meet end to end), for CAD, plotters and CAM.${s.mode === 'jigsaw' ? ' The frame comes first: for cutting, use Laser SVG, or cut the frame last in your CAM.' : ''}`} unavailable={busy} onClick={() => onExport('dxf')}>DXF</Button>
       </div>
       <SwitchField label="Smooth curves" checked={s.smoothCurves}
         tip="Write SVG lines as smooth curves through every node, with fewer corners. Off writes straight segments between nodes, as the Illustrator panel did."

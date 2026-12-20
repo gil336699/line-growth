@@ -1,6 +1,6 @@
 // The page's side of the growth worker. Every message is fire-and-forget; frames and stops come back
 // through the callbacks.
-import type { GrowthParams, Strand } from '../growth/engine'
+import type { GrowthParams, Hold, Joint, Strand } from '../growth/engine'
 import type { Polygon } from '../growth/geometry'
 import { pack, type FromRunner, type ToRunner } from './runner'
 
@@ -18,9 +18,9 @@ export class GrowthClient {
 
   private send(message: ToRunner, transfer: Transferable[] = []) { this.worker.postMessage(message, transfer) }
 
-  load(strands: Strand[], step: number, params: GrowthParams, rings: Polygon[]) {
+  load(strands: Strand[], step: number, params: GrowthParams, rings: Polygon[], joints: Joint[] = [], hold: Hold | null = null) {
     const lines = pack(strands)
-    this.send({ kind: 'load', lines, step, params, rings }, [lines.points.buffer])
+    this.send({ kind: 'load', lines, step, params, rings, joints, hold }, [lines.points.buffer])
   }
   params(params: GrowthParams) { this.send({ kind: 'params', params }) }
   boundary(rings: Polygon[]) { this.send({ kind: 'boundary', rings }) }

@@ -10,18 +10,24 @@ import { TabPanel, Tabs } from './components/Tabs'
 import { TooltipLayer } from './components/Tooltip'
 import { Boundary, boundaryOf } from './growth/boundary'
 import type { Polygon, Vec } from './growth/geometry'
-import { lineColors } from './lib/colors'
-import { boundaryRings, freshDesign, startOf, type Design, type Imported } from './lib/design'
+import { lineColors, pieceColors } from './lib/colors'
+import { boundaryRings, freshDesign, jigsawOf, pieceNeighbours, pieceOutlines, startOf, type Design, type Imported } from './lib/design'
+import { measureJigsaw } from './lib/jigsawMeasure'
 import { growthDxf } from './lib/dxfExport'
 import { EXTENSION, parseProject, ProjectError, serializeProject } from './lib/project'
 import { pngProblem, renderPng } from './lib/render'
 import { saveFile } from './lib/saveFile'
-import { DEFAULTS, LIMITS, sanitizeSettings, type Settings } from './lib/settings'
-import { growthSvg } from './lib/svgExport'
+import { DEFAULTS, LIMITS, sanitizeSettings, type Mode, type Settings } from './lib/settings'
+import { growthSvg, laserSvg } from './lib/svgExport'
+import { JIGSAW_RECIPE } from './growth/jigsaw'
+import { Segmented } from './components/Controls'
+import type { Piece } from './lib/render'
 import { captureDrawing, readSvgDrawing, SvgShapeError } from './lib/svgImport'
 import { MAX_PATH_SEGMENTS, segmentCount } from './lib/pieces'
 import { pixelSize, toUnits, trimZeros, UNIT_LABEL } from './lib/units'
 import { useGrowth, type Status } from './useGrowth'
+
+const CELL_ROUND_MS = 45 // Auto relax: a round about every third frame, slow enough to watch
 
 type TabId = 'grow' | 'shape' | 'style' | 'file'
 const SESSION_KEY = 'line-growth:session'
@@ -45,11 +51,23 @@ function initialDesign(): { design: Design; saved: boolean; restored: boolean } 
 }
 
 const baseName = (s: Settings, imported: Imported | null) => {
-  if (s.shape === 'imported' && imported) return `${imported.name.replace(/\.svg$/i, '')}-grown`
+  const jigsaw = s.mode === 'jigsaw'
+  if (s.shape === 'imported' && imported) return `${imported.name.replace(/\.svg$/i, '')}-${jigsaw ? 'jigsaw' : 'grown'}`
   const unit = s.units
   const v = (mm: number) => trimZeros(toUnits(mm, unit, s.dpi).toFixed(unit === 'in' ? 2 : unit === 'px' || unit === 'pt' ? 0 : 1))
-  return `line-growth-${v(s.width)}x${v(s.height)}${UNIT_LABEL[unit]}`
+  return `line-growth-${jigsaw ? `jigsaw-${s.pieceCount}-` : ''}${v(s.width)}x${v(s.height)}${UNIT_LABEL[unit]}`
 }
+
+// A jigsaw's pieces as they are now, each in its colour.
+function piecesOf(d: Pick<Design, 'settings' | 'imported'>, strands: Design['state']['strands'], fills: string[] | null, joints?: Design['state']['joints']): Piece[] | null {
+  const outlines = fills && pieceOutlines(d, strands, joints)
+  return outlines && fills ? outlines.map((rings, i) => ({ rings, color: fills[i] })) : null
+}
+
+const MODES: { value: Mode; label: string; tip: string }[] = [
+  { value: 'lines', label: 'Lines', tip: 'Grow lines from a start shape, or from lines you draw.' },
+  { value: 'jigsaw', label: 'Jigsaw', tip: 'Cut the shape into pieces and grow the seams between them into interlocking fingers, for laser-cut puzzles.' },
+]
 
 // Brings an imported drawing within the sheet's size limits, scaling it evenly if needed.
 function fitPage(width: number, height: number): number {
@@ -93,6 +111,42 @@ export function App() {
   // Each line's own colour, by where it starts, when Colours is Gradient.
   const start = startOf(design)
   const colors = useMemo(() => lineColors(s, start, strands.length), [s, start, strands.length])
+  // A jigsaw: its pieces' colours, which only change with the pieces or the colour settings, and their outlines from
+  // the seams on every frame.
+  const jigsaw = s.mode === 'jigsaw'
+  const cut = jigsaw ? jigsawOf(design) : null
+  const fills = useMemo(() => cut ? pieceColors(s, cut.pieces.map(p => p.site), pieceNeighbours(cut)) : null, [cut, s])
+  const pieces = piecesOf(design, strands, fills, growth.live.current.joints)
+  // Auto relax, as in Voronoi Studio: one more round of relaxing the cells every frame or so until they settle, so
+  // they can be watched evening out. Only before the seams grow, since new cells start the seams again.
+  // Undo and Redo hold it, so they can step back past it, until Auto relax is pressed or a setting changes.
+  const [relaxHeld, setRelaxHeld] = useState(false)
+  // Auto relax runs until it's stopped (or a forgotten one reaches the most rounds), settled or not.
+  const cellsRelaxing = cut !== null && s.autoRelax && !relaxHeld && cut.rounds < LIMITS.relaxRounds[1] && !growth.running && design.state.step === 0
+  const changeSettings = growth.change
+  useEffect(() => {
+    if (!cellsRelaxing) return
+    const timer = setTimeout(() => changeSettings({ relaxRounds: s.relaxRounds + 1 }, 'relaxRounds'), CELL_ROUND_MS)
+    return () => clearTimeout(timer)
+  }, [cellsRelaxing, s.relaxRounds, changeSettings])
+  // When it stops by itself, say how it ended.
+  const wasRelaxing = useRef(false)
+  useEffect(() => {
+    if (wasRelaxing.current && !cellsRelaxing && cut && cut.rounds >= LIMITS.relaxRounds[1]) {
+      setStatus({ text: `Auto relax stopped after ${cut.rounds} rounds, the most it runs.` })
+    }
+    wasRelaxing.current = cellsRelaxing
+  }, [cellsRelaxing, cut])
+  // The puzzle's measurements, every 50 steps while it grows and on every change otherwise.
+  const frameDots = useMemo(() => boundary.repellers(Math.max(s.segmentLength / 2, boundary.length / 40_000)), [boundary, s.segmentLength])
+  const measureKey = growth.running ? Math.floor(stats.step / 50) : stats.revision
+  const joints = growth.live.current.joints
+  const measured = useMemo(() => {
+    if (!jigsaw || !pieces) return null
+    const finger = s.repelRadius / JIGSAW_RECIPE.repelPerFinger
+    return measureJigsaw(strands, joints ?? [], pieces.map(p => p.rings), frameDots, boundary.length, finger * 2)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- remeasured by measureKey, not on every frame
+  }, [measureKey, jigsaw, s.repelRadius, frameDots, boundary, joints])
   // How many paths the longest line exports as, past Illustrator's limit on points in a path.
   const splitInto = strands.reduce((most, t) => Math.max(most, Math.ceil(segmentCount(t.points.length / 2, t.closed) / MAX_PATH_SEGMENTS)), 1)
 
@@ -125,19 +179,38 @@ export function App() {
   const guard = useCallback((when: boolean, p: Pending) => { if (when) setPending(p); else p.run() }, [])
   const { change: changeDesign, discards, unsaved } = growth
 
-  // Changing the boundary shape or start shape grows from the start again, so unsaved growth is confirmed.
+  // Changing the boundary shape, start shape, mode or pieces grows from the start again, so unsaved growth is
+  // confirmed.
   const change = useCallback((patch: Partial<Settings>, key: string | null = null) => {
-    guard(unsaved && discards(patch), {
+    setRelaxHeld(false)
+    // In a jigsaw (not leaving it), what starts again is the pieces.
+    const pieces = jigsaw && patch.mode === undefined
+    guard(unsaved && discards(patch), pieces ? {
+      title: 'Cut new pieces?', confirm: 'Cut new pieces',
+      body: 'A new frame, sheet size, cell count, layout, relax round or corner setting cuts new pieces, and the seams grown so far start again. Undo brings them back.',
+      run: () => changeDesign(patch, key),
+    } : {
       title: 'Start the lines again?', confirm: 'Start again',
-      body: 'A new boundary shape or start shape grows from the start, replacing the lines grown so far. Undo brings them back.',
+      body: 'A new mode, boundary shape or start shape grows from the start, replacing the lines grown so far. Undo brings them back.',
       run: () => changeDesign(patch, key),
     })
-  }, [guard, unsaved, discards, changeDesign])
+  }, [guard, unsaved, discards, changeDesign, setRelaxHeld, jigsaw])
+
+  // A new mode starts with Auto tune on, as the other mode's forces won't suit it, and a jigsaw with soft piece
+  // colours unless colours were chosen.
+  const setMode = (mode: Mode) => {
+    if (mode === s.mode) return
+    const colours = mode === 'jigsaw' ? (s.colors === 'one' && !s.fill ? { colors: 'soft' as const, fill: true } : {}) : (s.colors === 'soft' ? { colors: 'one' as const, fill: false } : {})
+    change({ mode, autoTune: true, autoNodes: true, ...colours }, 'mode')
+  }
+  // Drawing and erasing would untie a jigsaw's seams, so it only pans.
+  const activeTool: Tool = jigsaw ? 'pan' : tool
 
   const newDesign = () => guard(unsaved, {
     title: 'Start a new design?', confirm: 'Discard and start new',
     body: 'Unsaved changes in the current design will be lost. Undo can still bring it back during this session.',
-    run: () => { void growth.replace(freshDesign({ ...DEFAULTS, seed: randomSeed() })); setStatus({ text: 'New design.' }) },
+    // A new design has nothing to save yet, so opening a file next doesn't ask.
+    run: () => { void growth.replace(freshDesign({ ...DEFAULTS, seed: randomSeed() })).then(() => growth.markSaved()); setStatus({ text: 'New design.' }) },
   })
 
   const openProject = () => guard(unsaved, {
@@ -148,11 +221,11 @@ export function App() {
 
   const readProject = async (file: File) => {
     try {
-      const opened = parseProject(await file.text())
+      const { note, ...opened } = parseProject(await file.text())
       await growth.replace(opened)
       growth.markSaved()
       setOpenError('')
-      setStatus({ text: `Opened ${file.name}.` })
+      setStatus({ text: `Opened ${file.name}.${note ? ` ${note}` : ''}` })
     } catch (error) {
       // The current design stays as it was.
       setOpenError(error instanceof ProjectError ? error.message : `${file.name} could not be read.`)
@@ -161,7 +234,11 @@ export function App() {
   }
 
   // An SVG becomes the boundary and the lines to grow, by the Illustrator panel's Capture rule.
-  const importGuard = (run: () => void) => guard(unsaved && stats.step > 0, {
+  const importGuard = (run: () => void) => guard(unsaved && stats.step > 0, jigsaw ? {
+    title: 'Replace the jigsaw?', confirm: 'Import',
+    body: 'An imported drawing becomes a new frame, cut into new pieces, so the seams start again. Undo brings the current ones back.',
+    run,
+  } : {
     title: 'Replace the grown lines?', confirm: 'Import',
     body: 'An imported drawing starts the growth again with its own boundary and lines. Undo brings the current lines back.',
     run,
@@ -185,16 +262,21 @@ export function App() {
         start: capture.grow.length ? 'custom' : cur.start === 'custom' ? 'circle' : cur.start,
         units: drawing.units === 'illustrator' ? 'pt' : cur.units,
       })
-      await growth.replace(freshDesign(settings, imported, capture.grow))
+      const next = freshDesign(settings, imported, capture.grow)
+      await growth.replace(next)
       setTab('shape')
       const lines = capture.grow.length
+      // A jigsaw cuts its own seams, so the drawing's other paths aren't used.
+      const cutUp = settings.mode === 'jigsaw'
+      const edge = cutUp ? 'frame' : 'boundary'
       const parts = [
-        imported && drawing.fromClip ? `${file.name} is a picture, so the outline of its clipping mask is the boundary`
-          : imported ? `Using ${file.name}: its largest closed path is the boundary` : `${file.name} has no closed path, so the lines grow inside the page`,
-        lines ? `${lines} ${lines === 1 ? 'line' : 'lines'} to grow` : 'and a start shape grows, as it has no other paths',
+        imported && drawing.fromClip ? `${file.name} is a picture, so the outline of its clipping mask is the ${edge}`
+          : imported ? `Using ${file.name}: its largest closed path is the ${edge}` : `${file.name} has no closed path, so the ${cutUp ? 'page is the frame' : 'lines grow inside the page'}`,
+        cutUp ? `cut into ${jigsawOf(next).pieces.length} pieces${lines ? `; its other ${lines === 1 ? 'path isn’t' : `${lines} paths aren’t`} used in a jigsaw` : ''}`
+          : lines ? `${lines} ${lines === 1 ? 'line' : 'lines'} to grow` : 'and a start shape grows, as it has no other paths',
       ]
       const notes = [
-        capture.outside ? `${capture.outside} ${capture.outside === 1 ? 'line outside the boundary was' : 'lines outside the boundary were'} left out.` : '',
+        capture.outside && !cutUp ? `${capture.outside} ${capture.outside === 1 ? 'line outside the boundary was' : 'lines outside the boundary were'} left out.` : '',
         k !== 1 ? `The drawing was scaled to ${Math.round(k * 100)} % to fit the sheet limits.` : '',
       ].filter(Boolean).join(' ')
       setStatus({ text: `${parts[0]}, ${parts[1]}.${notes ? ` ${notes}` : ''}`, warning: Boolean(notes) || drawing.fromClip })
@@ -244,14 +326,16 @@ export function App() {
     const base = baseName(s, d.imported)
     const lines = d.state.strands
     const own = lineColors(s, startOf(d), lines.length)
-    if (kind === 'svg') report(`${base}.svg`, await saveFile(`${base}.svg`, growthSvg(lines, rings, s, own), 'image/svg+xml', 'SVG drawing'))
+    const shapes = piecesOf(d, lines, fills, d.state.joints)
+    if (kind === 'laser') report(`${base}-laser.svg`, await saveFile(`${base}-laser.svg`, laserSvg(lines, rings, s), 'image/svg+xml', 'SVG for laser cutting'))
+    if (kind === 'svg') report(`${base}.svg`, await saveFile(`${base}.svg`, growthSvg(lines, rings, s, own, shapes), 'image/svg+xml', 'SVG drawing'))
     if (kind === 'dxf') report(`${base}.dxf`, await saveFile(`${base}.dxf`, growthDxf(lines, rings, s), 'application/dxf', 'DXF drawing'))
     if (kind === 'png') {
       const [w, h] = pixelSize(s.width, s.height, s.dpi)
       const problem = pngProblem(w, h)
       if (problem) { setStatus({ text: problem, warning: true }); return }
       setStatus({ text: `Drawing a ${w.toLocaleString()} × ${h.toLocaleString()} px PNG…` })
-      const blob = await renderPng(lines, rings, s, w, h, own)
+      const blob = await renderPng(lines, rings, s, w, h, own, shapes)
       if (!blob) { setStatus({ text: 'The browser could not draw a PNG this large. Lower the pixels per inch.', warning: true }); return }
       report(`${base}.png`, await saveFile(`${base}.png`, blob, 'image/png', 'PNG image'))
     }
@@ -265,11 +349,28 @@ export function App() {
     run: () => { void growth.reset(); setStatus({ text: 'Back to the start lines.' }) },
   })
   // Growing clears old messages so the counts show; pausing says so briefly.
-  const grow = () => { setStatus(null); growth.play() }
-  const pause = () => { growth.pause(); setStatus({ text: 'Paused. Press Grow to carry on.' }) }
+  // Growing from cells still relaxing stops Auto relax there, as the seams grow from the cells as they are.
+  const grow = () => { setStatus(null); if (cellsRelaxing) growth.change({ autoRelax: false }, 'autoRelax'); growth.play() }
+  const pause = () => {
+    setStatus({ text: growth.relaxing ? 'Stopped relaxing. Press Relax to carry on, or Grow to grow.' : 'Paused. Press Grow to carry on.' })
+    growth.pause()
+  }
   const toggleGrow = () => { if (growth.running) pause(); else if (!noLines) grow() }
   const toggle = (key: ViewKey) => changeDesign({ [key]: !s[key] }, key)
-  const shuffle = useCallback(() => changeDesign({ seed: randomSeed() }, 'seed'), [changeDesign])
+  // With Auto relax on, a new layout starts from the scattered points and relaxes again, to be watched.
+  // In a jigsaw a new seed cuts new pieces, so grown seams are confirmed first, as any other new layout is.
+  const shuffle = useCallback(() => change({ seed: randomSeed(), ...(s.mode === 'jigsaw' && s.autoRelax ? { relaxRounds: 0 } : {}) }, 'seed'), [change, s.mode, s.autoRelax])
+  const undoHolding = () => { setRelaxHeld(true); void growth.undo() }
+  const redoHolding = () => { setRelaxHeld(true); void growth.redo() }
+  // Auto relax on: relaxing goes on from the rounds so far (cutting new pieces, so grown seams start again, after
+  // asking); off: the cells stay as they are.
+  const toggleAutoRelax = () => {
+    // Carrying on clears the last message, so the round count shows.
+    if (s.autoRelax && relaxHeld) { setRelaxHeld(false); setStatus(null); return }
+    if (s.autoRelax) { change({ autoRelax: false }, 'autoRelax'); if (cellsRelaxing) setStatus({ text: `Auto relax stopped at round ${s.relaxRounds}.` }); return }
+    setStatus(null)
+    change({ autoRelax: true, ...(design.state.step > 0 ? { relaxRounds: Math.min(LIMITS.relaxRounds[1], s.relaxRounds + 1) } : {}) }, 'autoRelax')
+  }
   const closeQuickStart = () => { setShowQuickStart(false); storage.set(QUICK_START_KEY, '1') }
 
   // Keyboard shortcuts, ignored while typing. Re-registered each render so handlers see current state.
@@ -284,15 +385,17 @@ export function App() {
       if (mod && key === 's') { event.preventDefault(); void saveProject(); return }
       if (mod && key === 'o') { event.preventDefault(); openProject(); return }
       if (typing) return
-      if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) void growth.redo(); else void growth.undo(); return }
-      if (mod && key === 'y') { event.preventDefault(); void growth.redo(); return }
+      if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) redoHolding(); else undoHolding(); return }
+      if (mod && key === 'y') { event.preventDefault(); redoHolding(); return }
       if (mod || event.altKey) return
       if (key === 's') { if (!growth.running && !noLines) growth.step() }
+      else if (key === 'l') { if (!growth.running && !noLines) { setStatus(null); growth.relax() } }
+      else if (key === 'p') { if (jigsaw && !growth.running) toggleAutoRelax() }
       else if (key === 'r') { if (!resetBlocked) reset() }
       else if (key === 'd') setTool('draw')
       else if (key === 'e') setTool('erase')
       else if (key === 'h') setTool('pan')
-      else if (key === '1') toggle('showBoundary')
+      else if (key === '1') { if (!jigsaw) toggle('showBoundary') }
       else if (key === '2') toggle('showNodes')
       else if (key === 'f' || key === '0') stageRef.current?.fit()
       else if (key === '+' || key === '=') stageRef.current?.zoomBy(1.25)
@@ -311,18 +414,20 @@ export function App() {
   // than the forces suit, as in a detailed imported drawing: in Gil's Voronoi export, lowering Repulsion made it
   // worse, and a finer scale with more nodes fixed it.
   const strained = growth.running && stats.held > Math.max(40, stats.nodes * 0.02)
-    && (ratio > 4
+    && (jigsaw
+      ? 'Seams are packed too tightly to move freely. Lower Growth, or make the fingers narrower.'
+      : ratio > 4
       ? `Lines are packed too tightly to move freely. The repel radius is ${ratio.toFixed(1)} segment lengths; keep it under about 5${s.autoTune ? '' : ', or turn on Auto tune'}.`
       : s.autoTune
         ? 'Lines are packed too tightly to move freely. Raise Max nodes: Auto tune then makes the lines finer, with room to move.'
         : 'Lines are packed too tightly to move freely. Make the segment length, repel radius and step size smaller together, and raise Max nodes.')
-  const statusText = status?.text ?? (strained || (growth.stopping ? 'Stopping after the current step…'
-    : growth.running ? `${stats.settling ? 'Settling at max nodes' : stats.filled ? (s.autoTune ? 'Filled the shape; raise Max nodes for finer lines' : 'Filled at this segment length, settling') : 'Growing'} · ${counts}` : counts))
+  const statusText = status?.text ?? (strained || (cellsRelaxing ? `Relaxing cells · round ${s.relaxRounds}${cut?.settled ? ' · settled, press P to stop' : ''}` : growth.stopping ? 'Stopping after the current step…'
+    : growth.running ? `${growth.relaxing ? 'Relaxing without growing, until you press Stop' : stats.settling ? (jigsaw ? 'Relaxing the seams' : 'Settling at max nodes') : stats.filled ? (s.autoTune ? 'Filled the shape; raise Max nodes for finer lines' : 'Filled at this segment length, settling') : 'Growing'} · ${counts}` : counts))
 
   return <main className="studio">
     <TooltipLayer />
     <div className="stage">
-      <Stage strands={strands} colors={colors} rings={rings} boundary={boundary} settings={s} tool={tool} frameRef={frameRef} controlRef={stageRef}
+      <Stage strands={strands} colors={colors} pieces={pieces} mark={measured && measured.narrowest < s.boardThickness ? measured.at : null} rings={rings} boundary={boundary} settings={s} tool={activeTool} frameRef={frameRef} controlRef={stageRef}
         onDraw={path => { growth.draw(path); setStatus(null) }} onErase={index => { growth.erase(index); setStatus({ text: 'Removed a line. Undo brings it back.' }) }}
         onZoom={setZoom} onNotice={text => setStatus({ text })} onSpaceTap={() => { if (!pending && !showHelp) toggleGrow() }} />
     </div>
@@ -333,15 +438,18 @@ export function App() {
     </header>
 
     <aside className="sidebar side-panel glass" aria-label="Design controls">
+      <div className="mode-switch"><Segmented label="Mode" hideLabel options={MODES} value={s.mode} onChange={setMode} /></div>
       <Tabs label="Design controls" idBase="design" value={tab} onChange={setTab} tabs={[
         { id: 'grow', label: 'Grow', title: 'How the lines grow: node limit, speed and the forces between nodes.' },
         { id: 'shape', label: 'Shape', title: 'Sheet size, the boundary the lines grow inside, and the start lines.' },
         { id: 'style', label: 'Style', title: 'Line width, colours, and whether the boundary and nodes show.' },
         { id: 'file', label: 'File', title: 'Save or open a project, and export SVG, DXF or PNG.', badge: unsaved ? 'unsaved changes' : undefined },
       ]} />
-      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} /></TabPanel>
+      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} narrowest={measured?.narrowest ?? null} /></TabPanel>
       <TabPanel idBase="design" id="shape" value={tab}>
-        <ShapePanel s={s} imported={design.imported} customCount={design.custom.length} change={change} onImport={importSvg} />
+        <ShapePanel s={s} imported={design.imported} customCount={design.custom.length} change={change} onImport={importSvg}
+          seams={cut?.seams.length ?? 0} pieces={cut?.pieces.length ?? 0} rounds={cut?.rounds ?? 0} settled={cut?.settled ?? false} relaxing={cellsRelaxing} autoRelax={s.autoRelax && !relaxHeld}
+          onAutoRelax={toggleAutoRelax} onShuffle={shuffle} />
       </TabPanel>
       <TabPanel idBase="design" id="style" value={tab}><StylePanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="file" value={tab}>
@@ -361,18 +469,18 @@ export function App() {
     </aside>
 
     <div className="center">
-      <ViewBar tool={tool} setTool={setTool} s={s} toggle={toggle} zoom={zoom} onFit={() => stageRef.current?.fit()} onZoom={f => stageRef.current?.zoomBy(f)} />
+      <ViewBar tool={activeTool} setTool={setTool} s={s} toggle={toggle} zoom={zoom} onFit={() => stageRef.current?.fit()} onZoom={f => stageRef.current?.zoomBy(f)} />
       <div className="sheet-frame" ref={frameRef}>
         {showQuickStart && <QuickStart onClose={closeQuickStart} />}
       </div>
-      <Dock running={growth.running} stopping={growth.stopping} canGrow={noLines}
-        onGrow={grow} onPause={pause} onStep={() => { setStatus(null); growth.step() }} onReset={reset} canReset={resetBlocked}
+      <Dock running={growth.running} relaxing={growth.relaxing} stopping={growth.stopping} canGrow={noLines}
+        onGrow={grow} onRelax={() => { setStatus(null); growth.relax() }} onPause={pause} onStep={() => { setStatus(null); growth.step() }} onReset={reset} canReset={resetBlocked}
         status={statusText} warning={Boolean(status ? status.warning : strained)}
-        canUndo={growth.canUndo} canRedo={growth.canRedo} onUndo={() => void growth.undo()} onRedo={() => void growth.redo()} />
+        canUndo={growth.canUndo} canRedo={growth.canRedo} onUndo={() => undoHolding()} onRedo={() => redoHolding()} />
     </div>
 
     <aside className="inspector side-panel glass" aria-label="Measurements">
-      <Inspector s={s} stats={stats} boundaryLength={boundary.length} boundaryPoints={boundaryPoints} />
+      <Inspector s={s} stats={stats} boundaryLength={boundary.length} boundaryPoints={boundaryPoints} jigsaw={measured} />
     </aside>
 
     {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}

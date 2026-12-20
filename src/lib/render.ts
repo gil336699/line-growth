@@ -3,7 +3,7 @@
 import type { Strand } from '../growth/engine'
 import type { Polygon, Vec } from '../growth/geometry'
 import type { Settings } from './settings'
-import { BOUNDARY_COLOR, boundaryWidth, DRAFT_COLOR, HOVER_COLOR, nodeRadius } from './style'
+import { BOUNDARY_COLOR, boundaryWidth, DRAFT_COLOR, HOVER_COLOR, MARK_COLOR, nodeRadius } from './style'
 
 export type DrawOptions = {
   scale: number; ox: number; oy: number; dpr: number
@@ -12,7 +12,11 @@ export type DrawOptions = {
   hover?: number | null // the line the Erase tool would remove
   draft?: Vec[] | null // the line being drawn
   colors?: string[] | null // each line's own colour (lib/colors.ts), for its stroke, fill and nodes
+  pieces?: Piece[] | null // a jigsaw's pieces, filled in their own colours when Fill is on
+  mark?: Vec | null // the preview rings this spot in red: a jigsaw's narrowest part, when it's thinner than the board
 }
+// A jigsaw piece to fill: its outline and the outlines of any holes in it, and its colour.
+export type Piece = { rings: Polygon[]; color: string }
 
 const PREVIEW_MIN_LINE = 0.75 // css px
 
@@ -58,7 +62,9 @@ export function drawGrowth(ctx: CanvasRenderingContext2D, strands: Strand[], rin
   ctx.beginPath(); ctx.rect(0, 0, s.width, s.height); ctx.clip()
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'
 
-  if (s.showBoundary && rings.length) {
+  // A jigsaw's boundary is its frame, the outer cut, drawn as a line; otherwise it's a guide.
+  const frame = s.mode === 'jigsaw'
+  if (!frame && s.showBoundary && rings.length) {
     ctx.beginPath(); ringsPath(ctx, rings)
     ctx.strokeStyle = BOUNDARY_COLOR
     ctx.lineWidth = Math.max(boundaryWidth(s.lineWidth), minLine)
@@ -71,7 +77,12 @@ export function drawGrowth(ctx: CanvasRenderingContext2D, strands: Strand[], rin
   // Each closed line's inside, filled on its own as Illustrator fills separate paths. With a colour for each line,
   // it fills in its own colour; otherwise in the fill colour. The fill stays inside the boundary, so its holes stay
   // clear, as they are of the lines (the SVG cuts them out of each fill: svgExport's fillHoles).
-  if (s.fill) {
+  if (s.fill && o.pieces) {
+    for (const piece of o.pieces) {
+      ctx.fillStyle = piece.color
+      ctx.beginPath(); ringsPath(ctx, piece.rings); ctx.fill('evenodd')
+    }
+  } else if (s.fill) {
     ctx.save()
     if (rings.length > 1) { ctx.beginPath(); ringsPath(ctx, rings); ctx.clip('evenodd') }
     strands.forEach((strand, i) => {
@@ -83,6 +94,7 @@ export function drawGrowth(ctx: CanvasRenderingContext2D, strands: Strand[], rin
   }
 
   ctx.lineWidth = Math.max(s.lineWidth, minLine)
+  if (frame && rings.length) { ctx.beginPath(); ringsPath(ctx, rings); ctx.strokeStyle = s.lineColor; ctx.stroke() }
   for (const [color, group] of byColor(strands, o.colors, s.lineColor)) {
     ctx.beginPath()
     for (const strand of group) strandPath(ctx, strand)
@@ -105,6 +117,11 @@ export function drawGrowth(ctx: CanvasRenderingContext2D, strands: Strand[], rin
     ctx.beginPath(); strandPath(ctx, strands[o.hover])
     ctx.strokeStyle = HOVER_COLOR; ctx.lineWidth = Math.max(s.lineWidth * 1.5, 2.5 * px); ctx.stroke()
   }
+  if (o.preview && o.mark) {
+    const [x, y] = o.mark
+    ctx.beginPath(); ctx.arc(x, y, 9 * px, 0, Math.PI * 2)
+    ctx.strokeStyle = MARK_COLOR; ctx.lineWidth = 2 * px; ctx.stroke()
+  }
   if (o.preview && o.draft && o.draft.length > 1) {
     ctx.beginPath()
     o.draft.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
@@ -122,12 +139,12 @@ export function pngProblem(width: number, height: number): string | null {
   return null
 }
 
-export function renderPng(strands: Strand[], rings: Polygon[], s: Settings, width: number, height: number, colors: string[] | null = null): Promise<Blob | null> {
+export function renderPng(strands: Strand[], rings: Polygon[], s: Settings, width: number, height: number, colors: string[] | null = null, pieces: Piece[] | null = null): Promise<Blob | null> {
   const canvas = document.createElement('canvas')
   canvas.width = width; canvas.height = height
   const ctx = canvas.getContext('2d')
   if (!ctx) return Promise.resolve(null)
-  drawGrowth(ctx, strands, rings, s, { scale: width / s.width, ox: 0, oy: 0, dpr: 1, preview: false, transparent: s.transparentPng, colors })
+  drawGrowth(ctx, strands, rings, s, { scale: width / s.width, ox: 0, oy: 0, dpr: 1, preview: false, transparent: s.transparentPng, colors, pieces })
   return new Promise(resolve => canvas.toBlob(blob => resolve(blob ? withResolution(blob, s.dpi) : null), 'image/png'))
 }
 

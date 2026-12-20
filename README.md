@@ -1,6 +1,6 @@
 # Line Growth
 
-Line Growth is a browser app for differential line growth: a line that keeps lengthening, folding and pushing itself apart until it fills a shape with organic, brain-coral and fingerprint patterns. Pick a boundary, or import one from Illustrator, start from a circle, a line, Voronoi cells or lines you draw, and change the forces while it grows. Give each line its own colour from a gradient, and each cell grows into a coloured piece of its own. Export the result at real size as SVG or DXF for Illustrator, plotters and lasers, or as a PNG. It rebuilds Gil's Differential Growth panel for Illustrator as a web app.
+Line Growth is a browser app for differential line growth: a line that keeps lengthening, folding and pushing itself apart until it fills a shape with organic, brain-coral and fingerprint patterns. Pick a boundary, or import one from Illustrator, start from a circle, a line, Voronoi cells or lines you draw, and change the forces while it grows. Give each line its own colour from a gradient, and each cell grows into a coloured piece of its own. Export the result at real size as SVG or DXF for Illustrator, plotters and lasers, or as a PNG. Or switch to **Jigsaw**: the shape is cut into Voronoi cells whose seams grow into interlocking fingers, ready to laser-cut as a puzzle. It rebuilds Gil's Differential Growth panel for Illustrator as a web app.
 
 **Use it online:** https://gil336699.github.io/line-growth/
 
@@ -9,6 +9,8 @@ Line Growth is a browser app for differential line growth: a line that keeps len
 [Watch the demo as a video](https://github.com/gil336699/line-growth/releases/download/v1.0.2/line-growth-demo.mp4) (MP4, 1920 × 1200, 25 seconds).
 
 ![Coloured cells: 30 Voronoi cells fill a 200 mm disc in a rainbow from purple on the left to red on the right; the same cells grown into branching pieces that pack the disc, each keeping its colour; and cells started in the bottom-left 60 % of a square, grown, packed against the left and bottom and bursting out at the top and right.](docs/cells.jpg)
+
+![Jigsaw mode: the same 40 pieces in a 200 mm disc at the four looks. Waves, at Growth 5 %, has gently curving seams; Classic, at 25 %, rounded fingers and knobs; Coral, at 50 %, long branching fingers; Maze, at 100 %, fingers of even width folded into each other. Each piece is filled in its own soft colour, different from its neighbours.](docs/jigsaw.jpg)
 
 Everything runs in your browser. Files you open and the lines you grow stay on your computer.
 
@@ -46,8 +48,9 @@ Every control describes itself on hover or keyboard focus, with its shortcut. Un
 1. **Grow.** Press **Grow** or Space. The default circle fills a 200 mm disc in a few seconds. Change any force while it grows; Pause when you like the look.
 2. **Shape.** Choose a sheet size, a Rectangle or Ellipse boundary and a margin, or press **Import SVG…** (or drop an SVG on the window). Pick a start: Circle, Line, Circles, Cells, Outline, or Drawn lines. **Cells** fills the boundary with Voronoi cells, each a closed line that grows into its own piece; **Colour the cells** fills each one in its own colour from a rainbow.
 3. **Style.** Choose **Colours: Gradient** on the Style tab to give each line its own colour, by where it starts: Rainbow, Sunset, Ocean, Viridis or your two colours, in any direction. With Fill on, each closed line is filled in its own colour too.
-4. **Draw.** Drag on the sheet to draw a line to grow, end where you began to close it, or click between lines for a small circle. A drawn line stops where it meets another, and a circle shrinks to fit, so drawing never makes lines cross. Erase removes a line. Both work while lines grow.
-5. **Export.** **SVG** and **DXF** are real size for Illustrator, plotters and lasers. **PNG** is an image at the sheet's pixels per inch, which places at real size too. **Save** writes a `.linegrowth.json` project you can reopen and keep growing.
+4. **Jigsaw.** Switch to **Jigsaw** at the top of the panel. The frame is cut into Voronoi cells, which relax by themselves, a round at a time, until you press **Auto relax** again (or Grow). Pick a **Look** on the Grow tab, set the **finger width** and your **board thickness**, and press **Grow**: the seams grow into interlocking fingers and stop by themselves once they have settled. The narrowest part of any piece is checked against the board and ringed in red if it's too thin to cut. **Laser SVG** on the File tab writes every cut once, at real size, ready for the laser.
+5. **Draw.** Drag on the sheet to draw a line to grow, end where you began to close it, or click between lines for a small circle. A drawn line stops where it meets another, and a circle shrinks to fit, so drawing never makes lines cross. Erase removes a line. Both work while lines grow.
+6. **Export.** **SVG** and **DXF** are real size for Illustrator, plotters and lasers. **PNG** is an image at the sheet's pixels per inch, which places at real size too. **Save** writes a `.linegrowth.json` project you can reopen and keep growing.
 
 ### Working with Illustrator
 
@@ -78,6 +81,19 @@ Pictures have no lines to grow. When Illustrator can't write a shape's look as S
 | Outline | The boundary set in from every edge, holes and all, as an offset path is: a closed line for each ring of the set-in shape, which grows inward from the outline and outward from the holes. Where the shape is narrower than twice the inset, as at a narrow fissure or between close holes, it drops out or parts in two, so the start lines never cross the boundary, a hole or each other. |
 | Drawn | Lines you drew or imported. Drawing on any start turns it into Drawn lines. |
 
+### Jigsaw
+
+| Choice | What it does |
+| --- | --- |
+| Frame | The puzzle's outline: Rectangle, Ellipse or an imported shape, holes and all. Pieces fill it around the holes, which are cut out. |
+| Cells | About how many pieces (2–400). The seed scatters a point for each; each cell is the part of the frame nearer its point than any other, and its edges are the seams. A sliver too small to cut joins a neighbour, and a cell the frame cuts in two makes two pieces, so the count can come out a little different. |
+| Relax rounds, Auto relax | Each round of Lloyd's method moves every point to the centre of its cell, so the pieces come out rounder and more alike, close to hexagons. **Auto relax** (P) runs one round about every 45 ms, so you can watch the cells even out, until you press it again or Grow; the hint says when they've settled (no point moved more than 1 % of a piece in the last round). Relax rounds sets the count by hand. New layout scatters new points from a new seed. |
+| Corners | **Move**: the corners where three seams meet move as the seams grow, so the seams leave them evenly spread, about 120° apart, and the pieces keep rounder joints. **Fixed**: they stay where the cells put them, so pieces stay even in size. Corners on the frame always stay on it. |
+| Look | Waves, Classic, Coral and Maze: Growth at 5, 25, 50 and 100 %. Waves pieces don't lock together; keep them in a tray or the frame. |
+| Growth | How far the seams grow, from gentle waves at 0 % to a shape filled with fingers at 100 %. It sets Max nodes, with or without Auto tune, and can change while the seams grow. |
+| Finger width | The usual width of a finger and of the gap between two. Auto tune sets the forces from it: a repel radius of two finger widths and a segment length a tenth of that. |
+| Board thickness | The board you'll cut. A finger or neck narrower than the board is thick tends to snap, so the narrowest part is checked against it, ringed in red when it's too thin, with the finger width that would fix it. |
+
 ### Exports
 
 Every export holds what the view shows: the lines, plus the boundary and the nodes when those are shown.
@@ -86,8 +102,9 @@ Every export holds what the view shows: the lines, plus the boundary and the nod
 | --- | --- | --- |
 | SVG | One path per line, as smooth curves through every node (or straight segments with Smooth curves off), stroked at the line width. A line of more than 32,000 nodes is a group of paths of up to 32,000 that meet end to end. With Fill on, group `fill`, under the lines, holds one filled shape per closed line. With Colours set to Gradient, each line's path (or the group of its pieces) has its own stroke colour, and each fill its own fill colour. The boundary is a solid mint path in group `boundary`; nodes are dots in group `nodes`. No background. | mm, in, pt or px, as the sheet's units |
 | DXF | AutoCAD R12 text. One polyline per line on layer `LINES` (past 32,000 nodes, polylines that meet end to end), the boundary on `BOUNDARY`, nodes as points on `NODES`. Lines only, without colours or fill. | mm, or in for inch sheets |
+| Laser SVG (jigsaw) | Every cut once, as a red (#ff0000) hairline 0.01 mm wide with no fill: holes first, then the seams in an order that keeps the head's travel short, each from its nearer end, then the frame last, so the pieces stay put until the end. Epilog, Universal and Trotec drivers read red hairlines as cuts; in LightBurn, Glowforge or xTool, check the red layer is set to Cut. No kerf offset is needed: each seam is cut once, and the kerf becomes the play between pieces. | mm, or in for inch sheets |
 | PNG | The design at the sheet's pixels per inch, in its colours, with the fill when it's on, optionally with a transparent background. The file records its pixels per inch, so Illustrator, InDesign and Photoshop place it at real size. | px |
-| Project | Settings, the imported boundary, the start lines and every grown node, as `.linegrowth.json` (schema `line-growth/project`, version 1). | mm |
+| Project | Settings, the imported boundary, the start lines and every grown node, as `.linegrowth.json` (schema `line-growth/project`, version 1). A jigsaw also keeps its corners and, once the seams have stopped growing, the length they're held at, so it reopens and grows on exactly as it would have. | mm |
 
 ## Controls
 
@@ -96,6 +113,7 @@ Every export holds what the view shows: the lines, plus the boundary and the nod
 | Auto tune | Chooses the growth settings and line width from the boundary and start lines, now and whenever either changes, using the Illustrator panel's Capture rules. Max nodes then sets how fine the lines are. Off keeps your own. |
 | Max nodes | Most points the lines can have (40–100,000), and with Auto tune on, how fine they are. Auto tune picks it as the panel did. Set it higher yourself and Auto tune keeps your number and scales the segment length, repel radius, step size and line width to suit it: four times the nodes, lines half as far apart, with the same forces. Lower than Auto tune's choice, it only caps the nodes. At the limit, lines keep settling. When lines fill the boundary before the limit, the status says so. |
 | Speed | Growth steps per screen update (1–30). |
+| Relax | Relax without growing (L): the lines keep pushing apart and smoothing, but add no nodes and get no longer, so they spread out evenly and smooth their kinks. It runs until you press Stop. |
 | Segment length | Ideal distance between neighbouring nodes, and the spacing of the fixed boundary points. |
 | Repel radius | How far nodes push each other, and the boundary pushes nodes, away. |
 | Repulsion | How hard they push. The boundary pushes twice as hard. |
@@ -123,6 +141,8 @@ Lengths that scale with the sheet (segment length, repel radius, step size) use 
 | --- | --- |
 | Space | Grow or pause (hold Space and drag to pan) |
 | S | Grow one step |
+| L | Relax without growing, until Stop |
+| P | Jigsaw: Auto relax the cells on or off |
 | R | Reset to the start lines |
 | D, E, H | Draw, Erase and Pan tools |
 | Scroll, pinch | Zoom |
@@ -154,6 +174,10 @@ What's new in the engine:
 
 **Cells.** The seed scatters a point for each cell inside the outline, two rounds of Lloyd's relaxation move each point to the middle of its cell, and each cell is the part of the outline nearer its own point than any other. [Clipper2](https://github.com/PolyClipping/Clipper2) clips each cell to the outline, as in Voronoi Studio, so the cells fill a circle, a rectangle or any imported shape to its edges. Each cell is set in by half the gap from its neighbours and from the outline. A smaller area is the outline's outer shape scaled down, trimmed to the outline so its holes stay out. Position slides it toward a corner until it meets the outline, then along each side, so it ends flush with both sides of a rectangle and touches a circle at the corner's angle. A cell the outline cuts in two becomes two lines, and a cell with a hole wholly inside it is first cut in two through the hole, since one line can't go round a hole and hold it out. Auto tune tunes the cells as one cell's line: tuned on all of them together, the panel's rules picked a 6.7 mm segment length for the default circle, so long that 30 cells grew from 361 nodes to 492 and stopped. Small cells are tuned finer, at least 7 segment lengths across, with more nodes to keep the look.
 
+**Jigsaw.** The cells are cut as for the Cells start, with every corner where seams meet snapped together, and each seam becomes an open line whose ends are tied to its corners: a corner moves as the mean of its ends' moves, or not at all when it's fixed, so the seams stay joined. Each seam's node next to a corner is steered toward an even spread, three seams at 120°, so pieces have no spikes or cusps at their corners. A minimum gap of 0.65 finger widths pushes any two seams apart where they come closer, except near the corner they share. New nodes go at the middle of long edges picked at random when the node budget runs short, so no end of a seam grows first. Once the seams reach the length Growth asks for, they stop adding nodes and their edges act as ropes held near that length: the seams keep relaxing into smooth, even fingers but grow no further. Held exactly, the seams pull straight and their corners wander into spikes, so they're held near it: they settle a little longer than asked, which is part of the look. After 3,000 steps with no new node, Grow stops by itself. The recipe (forces in proportion to the finger width) came from a full factorial study of the forces, judged by sharp kinks, the narrowest part and how even the pieces are.
+
+**Relax.** Relax holds the lines at the length they have when it starts, the same way, so they relax without growing; it runs until you stop it.
+
 **Limits of the method.** Some settings are unstable: a repel radius of more than about five segment lengths (for example after halving only the segment length) packs so many nodes within reach that their pushes overwhelm the step, and lines judder in place, held back from crossing. The status warns when that happens. Scale the segment length, repel radius and step size together, or turn on Auto tune. Lines that cross in an imported drawing keep growing, but the check can't uncross them, so they may stay crossed. Lines that touch at the start, such as Voronoi edges meeting at a corner, would be held still where they touch, so before growth begins a closed line that touches another is set in by a quarter of the segment length, and an open line's touching end is drawn back by as much. A drawing with many short lines, such as a Voronoi export, can be packed closer than Auto tune's lengths suit; the status says so, and a higher Max nodes makes the lines finer, with room to move. Nodes are only added, never removed, so a line can't shorten. The boundary and imported curves are short straight segments, within 0.02 mm of the drawn curve. Auto tune's own choice follows the panel's rules, made for a node cap of 2,600; a higher Max nodes gives larger or more detailed designs finer lines. Lines that fill a shape use roughly its area divided by the square of the segment length, so the fill can land a little under Max nodes: Gil's pill with a hole filled at 17,637 of 20,000.
 
 ## Known limits
@@ -177,6 +201,18 @@ The crossing check costs about 10 % in ordinary growth. When settings are out of
 - Browsers slow a hidden tab's timers, even a worker's, to a few a second. Growth catches up by running longer batches, so it keeps going at about 90 steps per second at the default size in a background tab, but Pause can then take up to a quarter of a second.
 - The Cells start takes 15 ms for 30 cells in the default circle and 60 ms for 200, and 109 ms for 200 in a 4,096-point outline (Node); at Size 60 % and a corner Position, 42 ms for 30 and 116 ms for 200 there. 30 cells in the default circle grow from 917 nodes to 2,160 in under a second, at 120 steps/s in the app.
 - Colours follow the start lines. Cells are made the same way for the same settings, so a reopened project keeps its colours; a project whose grown lines don't match its start lines, made by hand or by a different version, gives the extra lines the gradient's middle colour.
+- A jigsaw of 40 pieces in the default 200 mm disc (finger 5.5 mm, Node, to 3,000 steps with no new node):
+
+  | Look | Time | Nodes | Seam length | Narrowest part | Piece size | Sharp kinks |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Waves, 5 % | 6.6 s | 1,731 | 2.39 m | 7.3 mm | 23–34 mm | 0 |
+  | Classic, 25 % | 8.0 s | 1,967 | 2.94 m | 6.3 mm | 24–30 mm | 0 |
+  | Coral, 50 % | 12.0 s | 2,613 | 3.65 m | 4.2 mm | 24–29 mm | 0 |
+  | Maze, 100 % | 21.7 s | 3,905 | 5.33 m | 2.6 mm | 23–33 mm | 0 |
+
+  In the app, Classic grows and settles in 9.6 s at 240 steps/s. Auto relax settles 40 cells at round 57, 3.2 s in; a round takes 3 ms at 40 cells and 17 ms at 400 (Node, every change the page makes for it). Seams held at their length settle about 10 % longer than asked, and 8 s of Relax lengthened them by 5 % (3.60 to 3.78 m).
+- Jigsaws haven't been cut on a real laser yet. Check a test cut of a corner before cutting a whole board.
+- A jigsaw's pieces are cut again from its settings when it's opened. If a project made by another version cuts them differently, its seams and Laser SVG are kept as saved, but its pieces aren't filled or measured, and the status says so.
 - Frame rate in the browser wasn't measured, as the preview pane wasn't on screen during the long runs.
 
 ## Development
@@ -194,10 +230,10 @@ src/
   App.tsx              layout, files, import and export, shortcuts
   useGrowth.ts         the design, undo history and the growth worker
   components/          panels, bars, stage, tooltip layer, dialogs
-  growth/              the engine: growth step, boundary, start shapes, Voronoi cells, auto tune, geometry
+  growth/              the engine: growth step, boundary, start shapes, Voronoi cells, jigsaw pieces, auto tune, geometry
   lib/                 settings, units, design rules, line colours, drawing by hand, project files, SVG import, SVG, DXF and PNG export
   worker/              the growth worker and its messages
-docs/                  the demo GIF
+docs/                  the demo GIF and pictures
 test-fixtures/         small SVGs the tests use, including Gil's pill outlines
 local/                 QA and timing scripts, not committed
 ```
@@ -206,7 +242,7 @@ The engine is plain TypeScript with no React, and every module has tests beside 
 
 ## Credits
 
-Rebuilt from Gil's Differential Growth panel for Adobe Illustrator. The UI components and SVG reader come from [Voronoi Studio](https://github.com/gil336699/voronoi-studio), and the worker pattern from [Growth Studio](https://github.com/gil336699/growth-studio). The Cells start clips cells with [clipper2-ts](https://github.com/countertype/clipper2-ts), a port of Angus Johnson's Clipper2 (Boost Software License 1.0). The Viridis gradient is the colour map by Stéfan van der Walt and Nathaniel Smith (CC0).
+Rebuilt from Gil's Differential Growth panel for Adobe Illustrator. The UI components and SVG reader come from [Voronoi Studio](https://github.com/gil336699/voronoi-studio), and the worker pattern from [Growth Studio](https://github.com/gil336699/growth-studio). The Cells start and Jigsaw clip cells with [clipper2-ts](https://github.com/countertype/clipper2-ts), a port of Angus Johnson's Clipper2 (Boost Software License 1.0). The Viridis gradient is the colour map by Stéfan van der Walt and Nathaniel Smith (CC0).
 
 ## License
 

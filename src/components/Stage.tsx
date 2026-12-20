@@ -4,7 +4,7 @@ import type { Strand } from '../growth/engine'
 import type { Polygon, Vec } from '../growth/geometry'
 import { clearance, type Path } from '../growth/seeds'
 import { crossesLines, crossesStroke, distanceToLines } from '../lib/drawing'
-import { drawGrowth } from '../lib/render'
+import { drawGrowth, type Piece } from '../lib/render'
 import type { Settings } from '../lib/settings'
 
 export type Tool = 'draw' | 'erase' | 'pan'
@@ -42,9 +42,11 @@ function nearestLine(strands: Strand[], x: number, y: number, reach: number): nu
 // The sheet preview. It fills the window behind the panels and fits the sheet into the free area between
 // them (the frame). Drag to draw a line, click a line to erase it with the Erase tool, Space-drag or the Pan
 // tool to pan, wheel or pinch to zoom. A tap of Space grows or pauses.
-export function Stage({ strands, colors, rings, boundary, settings, tool, frameRef, controlRef, onDraw, onErase, onZoom, onNotice, onSpaceTap }: {
+export function Stage({ strands, colors, pieces, mark, rings, boundary, settings, tool, frameRef, controlRef, onDraw, onErase, onZoom, onNotice, onSpaceTap }: {
   strands: Strand[]
   colors: string[] | null
+  pieces: Piece[] | null
+  mark: Vec | null
   rings: Polygon[]
   boundary: Boundary
   settings: Settings
@@ -110,10 +112,10 @@ export function Stage({ strands, colors, rings, boundary, settings, tool, frameR
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    drawGrowth(ctx, strands, rings, settings, { scale, ox, oy, dpr, preview: true, hover, draft, colors })
+    drawGrowth(ctx, strands, rings, settings, { scale, ox, oy, dpr, preview: true, hover, draft, colors, pieces, mark })
     // Read-only view state for QA scripts in development builds.
     if (import.meta.env.DEV) (window as unknown as { __stage: unknown }).__stage = { scale, ox, oy, rect: box.current?.getBoundingClientRect() }
-  }, [strands, colors, rings, settings, scale, ox, oy, size, hover, draft])
+  }, [strands, colors, pieces, mark, rings, settings, scale, ox, oy, size, hover, draft])
 
   const toWorld = useCallback((clientX: number, clientY: number) => {
     const r = box.current!.getBoundingClientRect()

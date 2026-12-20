@@ -29,7 +29,7 @@ export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings): str
 
   // AutoCAD colours: 7 black or white, 4 cyan, 1 red.
   const layers: [string, number][] = [[LAYER_LINES, 7]]
-  if (s.showBoundary && rings.length) layers.push([LAYER_BOUNDARY, 4])
+  if (s.showBoundary && rings.length && s.mode !== 'jigsaw') layers.push([LAYER_BOUNDARY, 4])
   if (s.showNodes) layers.push([LAYER_NODES, 1])
   pair(0, 'SECTION'); pair(2, 'TABLES')
   pair(0, 'TABLE'); pair(2, 'LAYER'); pair(70, layers.length)
@@ -42,7 +42,9 @@ export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings): str
     for (let i = 0; i + 1 < p.length; i += 2) { pair(0, 'VERTEX'); pair(8, layer); pair(10, X(p[i])); pair(20, Y(p[i + 1])); pair(30, 0) }
     pair(0, 'SEQEND'); pair(8, layer)
   }
-  if (s.showBoundary) for (const ring of rings) polyline(ring.flat(), true, LAYER_BOUNDARY)
+  // A jigsaw's boundary is its frame, the outer cut, so it goes with the lines.
+  if (s.mode === 'jigsaw') for (const ring of rings) polyline(ring.flat(), true, LAYER_LINES)
+  else if (s.showBoundary) for (const ring of rings) polyline(ring.flat(), true, LAYER_BOUNDARY)
   for (const { closed, points: p } of strands) {
     if (p.length < 4) continue
     const n = p.length / 2, ranges = pieceRanges(segmentCount(n, closed))

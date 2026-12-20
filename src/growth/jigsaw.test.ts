@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { Boundary } from './boundary'
+import { cellOf, cellsOf } from './cells'
+import { Grower, type GrowthParams, type Strand } from './engine'
+import { ellipseRing, flat, resample, signedArea, type Vec } from './geometry'
+import { jigsawJoints, makeJigsaw, MAX_RELAX_ROUNDS, pieceRings } from './jigsaw'
+
+const disc = new Boundary([ellipseRing(100, 100, 90, 90, 160)])
+const seamsOf = (seams: Vec[][], spacing: number): Strand[] => seams.map(s => ({ closed: false, points: flat(resample(s, false, spacing)) }))
+const params: GrowthParams = {
+  maxNodes: 4000, segmentLength: 1.1, repelRadius: 11, repulsion: 1.07, alignment: 2.5, attraction: 0.47, stepSize: 0.1,
+  randomness: 0.05, seed: 1, jointSteer: 0.5, minGap: 3.6, randomSplits: true,
+}
+
+describe('jigsaw pieces', () => {
+  it('cuts the shape into pieces that cover it exactly, with no seam crossing another', () => {
+    const j = makeJigsaw(disc, { count: 30, rounds: 'auto', seed: 2 })
+    const strands = seamsOf(j.seams, 1)
+    const covered = j.pieces.reduce((sum, p) => {
+      const [outer, ...holes] = pieceRings(p, strands)
+      return sum + Math.abs(signedArea(outer)) - holes.reduce((h, r) => h + Math.abs(signedArea(r)), 0)
+    }, 0)
+    expect(j.pieces.length).toBeGreaterThan(25)
+    expect(Math.abs(covered - j.area) / j.area).toBeLessThan(1e-3)
+  })
+
+  it('gives the same cells going back to an earlier round, as Undo does, as working that round out afresh', () => {
+    const shape = () => new Boundary([ellipseRing(100, 100, 90, 70, 160)])
+    const b = shape()
+    makeJigsaw(b, { count: 25, rounds: 0, seed: 5 })
+    for (let r = 1; r <= 60; r++) makeJigsaw(b, { count: 25, rounds: r, seed: 5 }) // Auto relax, a round at a time
+    const back = makeJigsaw(b, { count: 25, rounds: 37, seed: 5 })
+    const fresh = makeJigsaw(shape(), { count: 25, rounds: 37, seed: 5 })
+    expect(back.seams).toEqual(fresh.seams)
+    expect(back.settled).toBe(fresh.settled)
+    // And on again past where it had got to.
+    expect(makeJigsaw(b, { count: 25, rounds: 80, seed: 5 }).seams).toEqual(makeJigsaw(shape(), { count: 25, rounds: 80, seed: 5 }).seams)
+  })
+
+  it('relaxes the cells until they stop moving, the same layout as that many rounds set by hand', () => {
+    const auto = makeJigsaw(disc, { count: 30, rounds: 'auto', seed: 2 })
+    expect(auto.rounds).toBeGreaterThan(5)
+    expect(auto.rounds).toBeLessThan(MAX_RELAX_ROUNDS)
+    const byHand = makeJigsaw(disc, { count: 30, rounds: auto.rounds, seed: 2 })
+    expect(byHand.seams).toEqual(auto.seams)
+    // No relaxing leaves the scattered points, and pieces of more mixed sizes.
+    const scattered = makeJigsaw(disc, { count: 30, rounds: 0, seed: 2 })
+    expect(scattered.rounds).toBe(0)
+    const spread = (j: typeof auto) => {
+      const strands = seamsOf(j.seams, 1)
+      const areas = j.pieces.map(p => Math.abs(signedArea(pieceRings(p, strands)[0])))
+      return Math.max(...areas) / Math.min(...areas)
+    }
+    expect(spread(scattered)).toBeGreaterThan(spread(auto))
+  })
+
+  it('finds every cell with the grid exactly as cell by cell', () => {
+    let seed = 7
+    const random = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
+    for (const count of [1, 2, 25, 300]) {
+      const sites = Array.from({ length: count }, (): Vec => [random() * 200, random() * 120])
+      const frame: [number, number, number, number] = [-10, -10, 210, 130]
+      const fast = cellsOf(sites, frame, 0)
+      sites.forEach((_, i) => {
+        const slow = cellOf(sites, i, frame, 0)
+        expect(Math.abs(signedArea(fast[i]))).toBeCloseTo(Math.abs(signedArea(slow)), 6)
+      })
+    }
+  })
+})
+
+describe('jigsaw growth', () => {
+  for (const move of [true, false]) {
+    it(`keeps the seams joined at every corner while they grow, with corners that ${move ? 'move' : 'stay'}`, () => {
+      const j = makeJigsaw(disc, { count: 20, rounds: 'auto', seed: 3 })
+      const joints = jigsawJoints(j, move)
+      const g = new Grower(seamsOf(j.seams, 1.1), 0, params, disc, joints)
+      const endOf = (end: number): Vec => {
+        const p = g.strands[end >> 1].points, m = p.length / 2
+        return (end & 1) ? [p[m * 2 - 2], p[m * 2 - 1]] : [p[0], p[1]]
+      }
+      const before = joints.map(jt => endOf(jt.ends[0]))
+      for (let i = 0; i < 200; i++) g.stepOnce()
+      let moved = 0
+      joints.forEach((jt, q) => {
+        const [x, y] = endOf(jt.ends[0])
+        for (const end of jt.ends) expect(Math.hypot(endOf(end)[0] - x, endOf(end)[1] - y)).toBeLessThan(1e-9)
+        const d = Math.hypot(x - before[q][0], y - before[q][1])
+        if (jt.fixed) expect(d).toBe(0)
+        else moved = Math.max(moved, d)
+      })
+      if (move) expect(moved).toBeGreaterThan(0.1)
+    })
+  }
+})

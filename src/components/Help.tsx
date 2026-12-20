@@ -6,9 +6,9 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
   return <section className="quick-start glass" aria-labelledby="quick-start-title">
     <h2 id="quick-start-title">Quick start</h2>
     <ol>
-      <li><b>Grow:</b> press <kbd>Space</kbd> and watch the line fold and fill its boundary. Change the forces while it grows.</li>
-      <li><b>Shape:</b> pick a boundary and a start shape, draw your own lines, or import an SVG: its largest closed path is the boundary and the rest grow.</li>
-      <li><b>File:</b> export SVG or DXF at real size for Illustrator, plotters and lasers, or a PNG.</li>
+      <li><b>Grow:</b> press <kbd>Space</kbd> and watch the line fold and fill its boundary. Change the forces while it grows, or press <kbd>L</kbd> to relax it without growing.</li>
+      <li><b>Shape:</b> pick a boundary and a start shape, draw your own lines, or import an SVG: its largest closed path is the boundary and the rest grow. Or switch to <b>Jigsaw</b>: the shape is cut into cells whose seams grow into interlocking pieces.</li>
+      <li><b>File:</b> export SVG or DXF at real size for Illustrator, plotters and lasers, or a PNG. A jigsaw also exports a <b>Laser SVG</b>, ready to cut.</li>
     </ol>
     <p>Hover over any control to see what it does.</p>
     <button type="button" className="primary" data-tip="Hide this guide. Reopen it from the ? button." onClick={onClose}>Got it</button>
@@ -18,6 +18,8 @@ export function QuickStart({ onClose }: { onClose: () => void }) {
 const SHORTCUTS: [string, string][] = [
   ['Space', 'Grow or pause'],
   ['S', 'Grow one step'],
+  ['L', 'Relax without growing'],
+  ['P', 'Jigsaw: Auto relax the cells on or off'],
   ['R', 'Reset to the start lines'],
   ['D  E  H', 'Draw, Erase and Pan tools'],
   ['Space + drag', 'Pan with any tool'],

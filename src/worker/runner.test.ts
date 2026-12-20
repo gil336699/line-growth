@@ -33,6 +33,25 @@ describe('growth worker', () => {
     expect(unpack(stopped.frame).map(s => Array.from(s.points))).toEqual(direct.strands.map(s => Array.from(s.points)))
   })
 
+  it('ends a run by itself once the lines have settled, says so, and gives the next run its full time', () => {
+    const got: FromRunner[] = []
+    let clock = 0
+    const runner = createRunner(message => got.push(message), () => (clock += 1))
+    runner.handle({ kind: 'load', lines: pack(start()), step: 0, params: { ...params, maxNodes: 60, settleSteps: 40 }, rings })
+    const runUntilStopped = (run: number) => {
+      runner.handle({ kind: 'play', run, steps: null, perBatch: 50 })
+      for (let i = 0; i < 400 && !got.some(m => m.kind === 'stopped' && m.run === run); i++) { runner.handle({ kind: 'ack' }); vi.advanceTimersByTime(20) }
+      const stopped = got.find(m => m.kind === 'stopped' && m.run === run)
+      return stopped?.kind === 'stopped' ? stopped : null
+    }
+    const first = runUntilStopped(1)
+    expect(first?.settled).toBe(true)
+    // Grow again after it settled: it runs another full settling time, not a single step.
+    const second = runUntilStopped(2)
+    expect(second?.settled).toBe(true)
+    expect(second!.frame.step - first!.frame.step).toBeGreaterThanOrEqual(40)
+  })
+
   it('applies edits between steps and stops when asked', () => {
     const got: FromRunner[] = []
     const runner = createRunner(message => got.push(message))

@@ -112,6 +112,25 @@ export class Boundary {
     }
   }
 
+  // The direction into the shape from the nearest point of its edge to (x, y).
+  inward(x: number, y: number): Vec {
+    if (this.empty) return [0, -1]
+    let best = Infinity, tx = 1, ty = 0
+    const reach = Math.max(this.cw, this.ch)
+    this.near([x - reach, y - reach, x + reach, y + reach], e => {
+      const ax = this.ex0[e], ay = this.ey0[e], ex = this.ex1[e] - ax, ey = this.ey1[e] - ay
+      const len2 = ex * ex + ey * ey || 0.000001
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / len2))
+      const d = (ax + ex * t - x) ** 2 + (ay + ey * t - y) ** 2
+      if (d < best) { best = d; tx = ex; ty = ey }
+    })
+    const l = Math.hypot(tx, ty) || 1
+    let nx = -ty / l, ny = tx / l
+    const probe = Math.max(1e-6, Math.hypot(this.box[2] - this.box[0], this.box[3] - this.box[1]) * 1e-5)
+    if (!this.contains(x + nx * probe, y + ny * probe)) { nx = -nx; ny = -ny }
+    return [nx, ny]
+  }
+
   // The parts of the segment a–b inside the shape, as [t0, t1] ranges along it.
   clipSegment(ax: number, ay: number, bx: number, by: number): [number, number][] {
     const ts: number[] = [0, 1]

@@ -6,10 +6,10 @@ import { Grower } from '../growth/engine'
 import { startPaths } from '../growth/seeds'
 import type { Strand } from '../growth/engine'
 import { lineColors } from './colors'
-import { addLine, boundaryOfDesign, CELL_SEGMENTS, freshDesign, growthParams, nodeCount, planChange, removeLine, resetState, startOf, type Design } from './design'
+import { addLine, boundaryOfDesign, CELL_SEGMENTS, freshDesign, growthParams, jigsawOf, nodeCount, pieceOutlines, planChange, removeLine, resetState, startOf, type Design } from './design'
 import { growthDxf, LAYER_BOUNDARY, LAYER_LINES, LAYER_NODES } from './dxfExport'
 import { parseProject, ProjectError, serializeProject } from './project'
-import { DEFAULTS, sanitizeSettings } from './settings'
+import { DEFAULTS, sanitizeSettings, type Settings } from './settings'
 import { smoothSegments } from './smooth'
 import { captureDrawing, readSvgDrawing } from './svgImport'
 import { growthSvg } from './svgExport'
@@ -267,6 +267,69 @@ describe('project files', () => {
     expect(bare.settings.width).toBe(120)
     expect(bare.settings.shape).toBe(DEFAULTS.shape)
     expect(bare.state.strands.length).toBeGreaterThan(0)
+  })
+})
+
+describe('the jigsaw', () => {
+  const jigsaw = (over: Partial<Settings> = {}) => freshDesign(sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', pieceCount: 20, ...over }))
+  const grow = (d: Design, steps: number): Design => {
+    const g = new Grower(d.state.strands.map(s => ({ closed: s.closed, points: s.points.slice() })), d.state.step, growthParams(d.settings), boundaryOfDesign(d), d.state.joints)
+    for (let i = 0; i < steps; i++) g.stepOnce()
+    return { ...d, state: { strands: g.strands, step: g.step, joints: d.state.joints } }
+  }
+
+  it('lets Growth set Max nodes with Auto tune off too, on grown seams, keeping your forces', () => {
+    const d = grow(planChange(jigsaw(), { autoTune: false, repulsion: 0.9 }).design, 30)
+    const more = planChange(d, { jigsawGrowth: 100 })
+    expect(more.discards).toBe(false)
+    expect(more.design.state.step).toBe(30)
+    expect(more.design.settings.maxNodes).toBeGreaterThan(d.settings.maxNodes * 1.5)
+    expect(more.design.settings.repulsion).toBe(0.9)
+  })
+
+  it('cuts new pieces when the cells change, and changes the fingers while they grow', () => {
+    const d = grow(jigsaw(), 30)
+    for (const patch of [{ pieceCount: 25 }, { autoRelax: false, relaxRounds: 3 }, { corners: 'fixed' as const }, { seed: 2 }]) {
+      const plan = planChange(d, patch)
+      expect(plan.design.state.step).toBe(0)
+      expect(plan.discards).toBe(true)
+    }
+    // Auto relax off at the rounds it took leaves the same pieces.
+    for (const patch of [{ jigsawGrowth: 80 }, { fingerWidth: 7 }, { autoRelax: false, relaxRounds: jigsawOf(d).rounds }]) {
+      const plan = planChange(d, patch)
+      expect(plan.design.state).toBe(d.state)
+      expect(plan.discards).toBe(false)
+    }
+  })
+
+  it('reopens a grown jigsaw with its corners joined, and it grows on the same way', () => {
+    const d = grow(jigsaw(), 40)
+    const back = parseProject(serializeProject(d))
+    expect(back.state.joints).toEqual(d.state.joints)
+    expect(grow(back, 20).state.strands.map(s => Array.from(s.points))).toEqual(grow(d, 20).state.strands.map(s => Array.from(s.points)))
+    expect(back.note).toBeUndefined()
+    expect(pieceOutlines(back, back.state.strands, back.state.joints)).not.toBeNull()
+  })
+
+  it('keeps the seams of a file whose pieces come out differently, but draws no pieces from them, and says so', () => {
+    const d = grow(jigsaw(), 40)
+    const data = JSON.parse(serializeProject(d))
+    // Corners that don't match the pieces these settings cut: one seam end moved to another corner.
+    const [a, b] = data.growth.joints
+    ;[a.ends[0], b.ends[0]] = [b.ends[0], a.ends[0]]
+    const back = parseProject(JSON.stringify(data))
+    expect(back.state.strands.map(s => Array.from(s.points))).toEqual(d.state.strands.map(s => Array.from(s.points)))
+    expect(back.note).toMatch(/pieces come out differently/)
+    expect(pieceOutlines(back, back.state.strands, back.state.joints)).toBeNull()
+  })
+
+  it('saves how far the seams are held once they stop growing, and reopens holding them there', () => {
+    const d = jigsaw()
+    const g = new Grower(d.state.strands.map(s => ({ closed: s.closed, points: s.points.slice() })), 0, { ...growthParams(d.settings), relax: true }, boundaryOfDesign(d), d.state.joints)
+    for (let i = 0; i < 5; i++) g.stepOnce()
+    const held = { ...d, state: { strands: g.strands, step: g.step, joints: d.state.joints, hold: g.hold! } }
+    expect(parseProject(serializeProject(held)).state.hold).toEqual(g.hold)
+    expect(parseProject(serializeProject(d)).state.hold).toBeUndefined()
   })
 })
 
