@@ -27,7 +27,7 @@ Then open the address Vite prints, usually http://localhost:5173/.
 
 ## Publish
 
-Every push to `main` is built and published to GitHub Pages by `.github/workflows/pages.yml`. To host it anywhere else, run `npm run build` and serve the `dist` folder; asset paths are relative, so any folder or domain works.
+Every push to `main` is checked (lint and tests), built and published to GitHub Pages by `.github/workflows/pages.yml`. If a check fails, the live site stays as it was. To host it anywhere else, run `npm run build` and serve the `dist` folder; asset paths are relative, so any folder or domain works.
 
 ## Layout
 
