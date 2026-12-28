@@ -1,5 +1,14 @@
 # Line Growth Changelog
 
+## 1.9.0 2026-12-28
+
+- **The DXF holds real curves.** Each line, or each seam of a jigsaw, is now one smooth spline through every node. Before, it was a polyline of short straight sides, even with Smooth curves on, which only the SVG followed. Direction and curvature both run on through every node, so a shape you extrude from it has smooth walls.
+- **A round boundary is a true circle or ellipse.** It used to be a polygon of hundreds of short sides. Boundaries you import are still polylines.
+- **Every piece of a jigsaw comes in closed.** Seams end exactly on the frame and stay inside it. In Fusion, the old file for a 40-piece puzzle gave 33 closed areas, because some seams stopped a hair short; now it gives all 40, ready to extrude.
+- **If your software can't read splines,** turn **Smooth curves** off on the File tab. You then get the same DXF as before, straight sides in the older R12 format. Splines need a newer one, AutoCAD 2000's.
+- Between nodes the DXF's curve and the SVG's are a little different, by up to about 0.3 mm on the designs measured (0.1 mm in jigsaws), as the SVG's keeps its direction but not its curvature. For a puzzle, cut all of it from one file.
+- Checked in Illustrator 2027, Rhino 9 and Fusion, and by driving the app in Chrome and in WebKit, the engine Safari uses, at all four jigsaw looks. AutoCAD and laser software weren't at hand to try. There are 134 tests, 11 of them new.
+
 ## 1.8.3 2026-12-28
 
 - **Pinching with the Erase tool no longer removes a line.** On a touch screen a line went as soon as the first finger landed, so zooming with two fingers could take one away. Now it goes when a single finger lifts. With a mouse it still goes on the press. The Erase caption now says that two fingers pan and zoom.

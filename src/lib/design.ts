@@ -24,6 +24,12 @@ export type Design = { settings: Settings; imported: Imported | null; custom: Pa
 const ringCache: { key: string; imported: Imported | null; rings: Polygon[] }[] = []
 const RINGS_KEPT = 6
 
+// The Ellipse boundary: the oval that fits the sheet, inset by the margin.
+export function ellipseOf(s: Settings): { cx: number; cy: number; rx: number; ry: number } {
+  const m = Math.min(s.margin, marginMax(s))
+  return { cx: s.width / 2, cy: s.height / 2, rx: Math.max(0.5, s.width / 2 - m), ry: Math.max(0.5, s.height / 2 - m) }
+}
+
 export function boundaryRings(s: Settings, imported: Imported | null): Polygon[] {
   const { width: w, height: h } = s
   const m = Math.min(s.margin, marginMax(s))
@@ -34,8 +40,10 @@ export function boundaryRings(s: Settings, imported: Imported | null): Polygon[]
   if (s.shape === 'imported' && imported) {
     const kx = w / imported.width, ky = h / imported.height
     rings = imported.rings.map(ring => ring.map(([x, y]): Vec => [x * kx, y * ky]))
-  } else if (s.shape === 'ellipse') rings = [ellipseRing(w / 2, h / 2, Math.max(0.5, w / 2 - m), Math.max(0.5, h / 2 - m), Math.max(w, h) / 40_000)]
-  else rings = [[[m, m], [w - m, m], [w - m, h - m], [m, h - m]]]
+  } else if (s.shape === 'ellipse') {
+    const { cx, cy, rx, ry } = ellipseOf(s)
+    rings = [ellipseRing(cx, cy, rx, ry, Math.max(w, h) / 40_000)]
+  } else rings = [[[m, m], [w - m, m], [w - m, h - m], [m, h - m]]]
   ringCache.push({ key, imported, rings })
   if (ringCache.length > RINGS_KEPT) ringCache.shift()
   return rings

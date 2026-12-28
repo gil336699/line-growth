@@ -375,7 +375,7 @@ describe('exports', () => {
   })
 
   it('writes DXF polylines on their layers, y up', () => {
-    const dxf = growthDxf(d.state.strands, rings, { ...d.settings, showBoundary: true, showNodes: true })
+    const dxf = growthDxf(d.state.strands, rings, { ...d.settings, showBoundary: true, showNodes: true, smoothCurves: false })
     const lines = dxf.trimEnd().split('\n')
     expect(lines.slice(0, 2)).toEqual(['0', 'SECTION'])
     expect(lines.slice(-2)).toEqual(['0', 'EOF'])
