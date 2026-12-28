@@ -16,15 +16,14 @@ const TOOLS: { id: Tool; label: string; icon: IconName; key: string; tip: string
   { id: 'pan', label: 'Pan', icon: 'pan', key: 'H', tip: 'Drag to move the view. Holding Space pans with any tool.' },
 ]
 
-// What the sheet does with each tool: with a mouse and keys, and by touch, which has no Space, Esc or wheel. Erase doesn't
-// offer the pinch, because the first finger down already removes a line.
+// What the sheet does with each tool: with a mouse and keys, and by touch, which has no Space, Esc or wheel.
 type Caption = { mouse: string; touch: string }
 const TOOL_CAPTION: Record<Tool, Caption> = {
   draw: {
     mouse: 'Drag to draw a line · End at the start to close it · Click for a circle · Space+drag to pan · Scroll to zoom',
     touch: 'Drag to draw a line · End at the start to close it · Tap for a circle · Two fingers pan and zoom',
   },
-  erase: { mouse: 'Click a line to remove it · Esc for Draw', touch: 'Tap a line to remove it' },
+  erase: { mouse: 'Click a line to remove it · Esc for Draw', touch: 'Tap a line to remove it · Two fingers pan and zoom' },
   pan: { mouse: 'Drag to move the view · Scroll or pinch to zoom · Esc for Draw', touch: 'Drag to move the view · Pinch to zoom' },
 }
 const JIGSAW_CAPTION: Caption = { mouse: 'Drag to move the view · Scroll or pinch to zoom · Space to grow', touch: 'Drag to move the view · Pinch to zoom · Tap Grow to start' }
@@ -56,6 +55,15 @@ export function ViewBar({ tool, setTool, s, toggle, zoom, onFit, onZoom }: {
     </div>
     <p className="view-caption"><span className="with-hover">{caption.mouse}</span><span className="with-touch">{caption.touch}</span></p>
   </div>
+}
+
+// The status while the cells of a jigsaw relax. Once they are still or settled it says how to stop: by touch in fewer
+// words, because a tablet has little room beside the buttons.
+export function RelaxingStatus({ rounds, still, settled }: { rounds: number; still: boolean; settled: boolean }) {
+  return <>Relaxing cells · round {rounds}{(still || settled) && <>
+    <span className="with-hover">{still ? ' · still: the cells have stopped moving, press P to stop' : ' · settled, press P to stop'}</span>
+    <span className="with-touch">{still ? ' · still, tap Auto relax to stop' : ' · settled, tap Auto relax to stop'}</span>
+  </>}</>
 }
 
 export function Dock({ running, relaxing, stopping, canGrow, onGrow, onRelax, onPause, onStep, onReset, canReset, status, warning, canUndo, canRedo, onUndo, onRedo }: {

@@ -1,5 +1,13 @@
 # Line Growth Changelog
 
+## 1.8.3 2026-12-28
+
+- **Pinching with the Erase tool no longer removes a line.** On a touch screen a line went as soon as the first finger landed, so zooming with two fingers could take one away. Now it goes when a single finger lifts. With a mouse it still goes on the press. The Erase caption now says that two fingers pan and zoom.
+- **Auto relax says how to stop it by touch.** Once a jigsaw's cells are still or settled, the status said "press P to stop", also on screens without a keyboard. By touch it now says "tap Auto relax to stop".
+- **Undo and Redo stay on the screen.** A long status made the bar under the sheet wider than its column, up to 313 px in the windows tried, which pushed Redo off the screen on an iPad and in a small laptop window. The status now wraps onto more lines instead.
+- When a circle has no room, the message says "Try between the lines" instead of "Click", which suits a finger too.
+- Checked in Chrome and in WebKit, the engine Safari uses, on nine simulated phone and tablet screens and in three window sizes with a mouse, and in Safari on a simulated iPad. There are 123 tests, 7 of them new.
+
 ## 1.8.2 2026-12-27
 
 - **The caption over the sheet fits touch screens.** On tablets, and on a phone held sideways, it said "Click for a circle · Space+drag to pan · Scroll to zoom", which needs a mouse and keys. By touch it now reads "Tap for a circle · Two fingers pan and zoom", and Erase, Pan and Jigsaw have touch captions of their own. With a mouse they say what they did before. Phones held upright still show no caption.

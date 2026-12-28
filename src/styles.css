@@ -320,14 +320,15 @@ details[open] > summary::after { transform: rotate(45deg); }
 .quick-start button { width: 100%; min-height: 34px; }
 
 /* The action dock: Generate, Relax, Auto-relax, status, undo. */
-.dock { display: grid; pointer-events: none; }
+/* The bar never gets wider than its column: a long status wraps, instead of pushing Undo and Redo off the screen. */
+.dock { display: grid; grid-template-columns: minmax(0, 1fr); pointer-events: none; }
 .timeline { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-panel); pointer-events: auto; }
 .transport { display: flex; gap: 6px; }
 .transport button { min-height: 32px; padding: 0 14px; }
 .transport .icon-button { width: 32px; padding: 0; }
 .transport button[aria-pressed='true'] { background: color-mix(in srgb, var(--tint) 18%, transparent); color: var(--tint); }
-.timeline-status { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; color: var(--label-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.timeline-status[data-warning='true'] { color: var(--orange); font-weight: 600; white-space: normal; line-height: 1.3; }
+.timeline-status { flex: 1; min-width: 0; padding: 0 4px; color: var(--label-2); font-size: 12px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.timeline-status[data-warning='true'] { color: var(--orange); font-weight: 600; }
 
 /* Tooltip and dialogs sit above everything, on denser glass. */
 .app-tooltip {
@@ -380,7 +381,7 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   /* Pinch zooms on phones, so the bar keeps only the fit button. */
   .zoom-step, .floating-bar .bar-divider { display: none; }
   .timeline { flex-wrap: wrap; }
-  .timeline-status { order: 5; flex-basis: 100%; padding: 2px 4px 0; white-space: normal; line-height: 1.3; }
+  .timeline-status { order: 5; flex-basis: 100%; padding: 2px 4px 0; }
   .help-card dl div { grid-template-columns: 112px 1fr; }
 }
 

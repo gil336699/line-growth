@@ -15,6 +15,8 @@ type Drag =
   | { kind: 'pan'; startX: number; startY: number; panX: number; panY: number }
   // blocked: the stroke reached another line, or itself, and stops there.
   | { kind: 'draw'; points: Vec[]; travel: number; lastX: number; lastY: number; blocked: boolean }
+  // A finger with the Erase tool: where it landed. The line there goes when it lifts.
+  | { kind: 'erase'; x: number; y: number }
   | { kind: 'pinch'; distance: number; view: View; worldX: number; worldY: number }
 
 const ZOOM_MIN = 0.25, ZOOM_MAX = 60
@@ -187,7 +189,7 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
       if (!boundary.empty && !boundary.contains(x, y)) { onNotice('Draw inside the boundary.'); return }
       const room = Math.min(boundary.empty ? Infinity : clearance(boundary, x, y), distanceToLines(live.current, x, y)) * 0.9
       const r = Math.min(Math.max(settings.repelRadius * 1.2, 8 * px), room)
-      if (!(r >= settings.segmentLength)) { onNotice('There’s no room for a circle there. Click between the lines.'); return }
+      if (!(r >= settings.segmentLength)) { onNotice('There’s no room for a circle there. Try between the lines.'); return }
       onDraw({ closed: true, points: Array.from({ length: 32 }, (_, i): Vec => [x + r * Math.cos((i / 32) * Math.PI * 2), y + r * Math.sin((i / 32) * Math.PI * 2)]) })
       return
     }
@@ -208,12 +210,17 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
     if (d.blocked) onNotice(STOPPED)
   }
 
+  const eraseAt = (x: number, y: number, reachPx: number) => {
+    const index = nearestLine(live.current, x, y, reachPx / scale)
+    if (index >= 0) onErase(index)
+  }
+
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* the pointer already ended */ }
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
     setHover(null)
     if (pointers.current.size === 2) {
-      // Two fingers: pinch to zoom and drag to pan. A stroke one finger started is dropped.
+      // Two fingers: pinch to zoom and drag to pan. A stroke or an erase that one finger started is dropped.
       const [a, b] = [...pointers.current.values()]
       const [wx, wy] = toWorld((a.x + b.x) / 2, (a.y + b.y) / 2)
       drag.current = { kind: 'pinch', distance: Math.hypot(a.x - b.x, a.y - b.y), view, worldX: wx, worldY: wy }
@@ -231,8 +238,9 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
     if (event.button !== 0) return
     const [x, y] = toWorld(event.clientX, event.clientY)
     if (tool === 'erase') {
-      const index = nearestLine(live.current, x, y, (event.pointerType === 'touch' ? 22 : 10) / scale)
-      if (index >= 0) onErase(index)
+      // The first finger down may be the start of a pinch, so a finger waits until it lifts.
+      if (event.pointerType === 'touch') drag.current = { kind: 'erase', x, y }
+      else eraseAt(x, y, 10)
       return
     }
     const p = inside(x, y)
@@ -287,7 +295,9 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
       drag.current = null
       setDraft(null)
       setCursor(space.current.down ? 'grab' : toolCursor)
-      if (d?.kind === 'draw' && event.type === 'pointerup') finishDraw(d)
+      if (event.type !== 'pointerup') return
+      if (d?.kind === 'draw') finishDraw(d)
+      else if (d?.kind === 'erase') eraseAt(d.x, d.y, 22)
     }
   }
 

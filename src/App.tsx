@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Dock, Inspector, ViewBar, type ViewKey } from './components/Bars'
+import { Dock, Inspector, RelaxingStatus, ViewBar, type ViewKey } from './components/Bars'
 import { FilePanel, type ExportKind } from './components/FilePanel'
 import { GrowPanel } from './components/GrowPanel'
 import { ConfirmDialog, HelpDialog, QuickStart, type Pending } from './components/Help'
@@ -432,7 +432,7 @@ export function App() {
       : s.autoTune
         ? 'Lines are packed too tightly to move freely. Raise Max nodes: Auto tune then makes the lines finer, with room to move.'
         : 'Lines are packed too tightly to move freely. Make the segment length, repel radius and step size smaller together, and raise Max nodes.')
-  const statusText = status?.text ?? (strained || (cellsRelaxing ? `Relaxing cells · round ${cut?.rounds ?? s.relaxRounds}${cellsStill ? ' · still: the cells have stopped moving, press P to stop' : cut?.settled ? ' · settled, press P to stop' : ''}` : growth.stopping ? 'Stopping after the current step…'
+  const statusText = status?.text ?? (strained || (cellsRelaxing ? <RelaxingStatus rounds={cut?.rounds ?? s.relaxRounds} still={cellsStill} settled={cut?.settled ?? false} /> : growth.stopping ? 'Stopping after the current step…'
     : growth.running ? `${growth.relaxing ? 'Relaxing without growing, until you press Stop' : stats.settling ? (jigsaw ? 'Relaxing the seams' : 'Settling at max nodes') : stats.filled ? (s.autoTune ? 'Filled the shape; raise Max nodes for finer lines' : 'Filled at this segment length, settling') : 'Growing'} · ${counts}` : counts))
 
   return <main className="studio">
