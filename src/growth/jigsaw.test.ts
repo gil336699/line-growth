@@ -92,7 +92,8 @@ describe('jigsaw pieces', () => {
   })
 })
 
-describe('jigsaw growth', () => {
+// Each grows whole puzzles, which took 6 s on a slow GitHub machine, over Vitest's usual limit of 5.
+describe('jigsaw growth', { timeout: 30_000 }, () => {
   for (const move of [true, false]) {
     it(`keeps the seams joined at every corner while they grow, with corners that ${move ? 'move' : 'stay'}`, () => {
       const j = makeJigsaw(disc, { count: 20, rounds: 'auto', seed: 3 })
