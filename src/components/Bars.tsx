@@ -16,11 +16,18 @@ const TOOLS: { id: Tool; label: string; icon: IconName; key: string; tip: string
   { id: 'pan', label: 'Pan', icon: 'pan', key: 'H', tip: 'Drag to move the view. Holding Space pans with any tool.' },
 ]
 
-const TOOL_CAPTION: Record<Tool, string> = {
-  draw: 'Drag to draw a line · End at the start to close it · Click for a circle · Space+drag to pan · Scroll to zoom',
-  erase: 'Click a line to remove it · Esc for Draw',
-  pan: 'Drag to move the view · Scroll or pinch to zoom · Esc for Draw',
+// What the sheet does with each tool: with a mouse and keys, and by touch, which has no Space, Esc or wheel. Erase doesn't
+// offer the pinch, because the first finger down already removes a line.
+type Caption = { mouse: string; touch: string }
+const TOOL_CAPTION: Record<Tool, Caption> = {
+  draw: {
+    mouse: 'Drag to draw a line · End at the start to close it · Click for a circle · Space+drag to pan · Scroll to zoom',
+    touch: 'Drag to draw a line · End at the start to close it · Tap for a circle · Two fingers pan and zoom',
+  },
+  erase: { mouse: 'Click a line to remove it · Esc for Draw', touch: 'Tap a line to remove it' },
+  pan: { mouse: 'Drag to move the view · Scroll or pinch to zoom · Esc for Draw', touch: 'Drag to move the view · Pinch to zoom' },
 }
+const JIGSAW_CAPTION: Caption = { mouse: 'Drag to move the view · Scroll or pinch to zoom · Space to grow', touch: 'Drag to move the view · Pinch to zoom · Tap Grow to start' }
 
 export type ViewKey = 'showBoundary' | 'showNodes'
 
@@ -29,6 +36,7 @@ export function ViewBar({ tool, setTool, s, toggle, zoom, onFit, onZoom }: {
   toggle: (key: ViewKey) => void; zoom: number; onFit: () => void; onZoom: (factor: number) => void
 }) {
   const jigsaw = s.mode === 'jigsaw'
+  const caption = jigsaw ? JIGSAW_CAPTION : TOOL_CAPTION[tool]
   return <div className="viewport-bars">
     <div className="viewport-bar-row">
       <div className="floating-bar glass" role="toolbar" aria-label="Tools">
@@ -46,7 +54,7 @@ export function ViewBar({ tool, setTool, s, toggle, zoom, onFit, onZoom }: {
         <Button className="icon-button zoom-step" label="Zoom in" shortcut="+" tip="Zoom in." onClick={() => onZoom(1.25)}><Icon name="plus" /></Button>
       </div>
     </div>
-    <p className="view-caption"><span>{jigsaw ? 'Drag to move the view · Scroll or pinch to zoom · Space to grow' : TOOL_CAPTION[tool]}</span></p>
+    <p className="view-caption"><span className="with-hover">{caption.mouse}</span><span className="with-touch">{caption.touch}</span></p>
   </div>
 }
 

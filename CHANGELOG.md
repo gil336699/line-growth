@@ -1,5 +1,10 @@
 # Line Growth Changelog
 
+## 1.8.2 2026-12-27
+
+- **The caption over the sheet fits touch screens.** On tablets, and on a phone held sideways, it said "Click for a circle · Space+drag to pan · Scroll to zoom", which needs a mouse and keys. By touch it now reads "Tap for a circle · Two fingers pan and zoom", and Erase, Pan and Jigsaw have touch captions of their own. With a mouse they say what they did before. Phones held upright still show no caption.
+- Checked with each tool and in Jigsaw, with a mouse in Chrome and in WebKit, the engine Safari uses, on six simulated touch screens, and in Safari on a simulated iPad. Everything the touch captions say was tried by touch on a simulated tablet, and works. Nothing else changed. There are 116 tests, 2 of them new.
+
 ## 1.8.1 2026-12-27
 
 - **The quick start's first step works on touch screens.** It told everyone to press Space to grow and L to relax, also on phones and tablets, which have no keys to press. A touch screen now reads "tap **Grow**" and "tap **Relax**", with Relax's wave icon beside the word, because phones show only the icon on the button. With a mouse it says what it did before.
