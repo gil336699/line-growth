@@ -1,5 +1,10 @@
 # Line Growth Changelog
 
+## 1.7.1 2026-12-27
+
+- **The quick start fits touch screens.** It told everyone to "Hover over any control to see what it does", also on phones and tablets, where nothing can hover. A touch screen now reads "On the sheet, one finger uses the current tool, and two fingers pan and zoom." With a mouse it says what it did before.
+- Checked with a mouse in Chrome and in WebKit, the engine Safari uses, on five simulated phone and tablet screens, and in Safari on a simulated iPhone. Nothing else changed. There are 111 tests, 2 of them new.
+
 ## 1.7.0 2026-12-20
 
 - **Corners on the frame can slide.** The Cells section has a new choice, Edge corners: Slide or Fixed, beside Inside corners (Move or Fixed, which was Corners). A sliding corner moves along the frame and never off it, so its seam meets the frame squarely and the fingers beside the frame come out wider: at Classic in a rectangle the narrowest part went from 3.9 to 5.9 mm. Slide up to sets how far a corner can go, one finger width to start. Much farther, the seams beside a crowded frame drag their corners along until the pieces round the edge become strips. Slide is the new default; projects made before open with their corners fixed, as they were made. At Waves, where the fingers are widest, sliding makes the narrowest part a little narrower (6.8 to 6.1 mm in the default disc).

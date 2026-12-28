@@ -383,6 +383,13 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .help-card dl div { grid-template-columns: 112px 1fr; }
 }
 
+/* Help that depends on the pointer: tips show on hover, which touch screens don't have. */
+.with-touch { display: none; }
+@media (hover: none) {
+  .with-hover { display: none; }
+  .with-touch { display: block; }
+}
+
 /* Larger targets for touch. */
 @media (pointer: coarse) {
   button { min-height: 40px; }
