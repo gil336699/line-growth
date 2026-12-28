@@ -1,5 +1,10 @@
 # Line Growth Changelog
 
+## 1.8.1 2026-12-27
+
+- **The quick start's first step works on touch screens.** It told everyone to press Space to grow and L to relax, also on phones and tablets, which have no keys to press. A touch screen now reads "tap **Grow**" and "tap **Relax**", with Relax's wave icon beside the word, because phones show only the icon on the button. With a mouse it says what it did before.
+- Checked with a mouse in Chrome and in WebKit, the engine Safari uses, on five simulated phone and tablet screens, and in Safari on a simulated iPhone. On two of the phones, tapping Grow and then Relax did what the step says. Nothing else changed. There are 114 tests, 1 of them new.
+
 ## 1.8.0 2026-12-27
 
 - **Cut a jigsaw's frame last.** In the Laser SVG the frame is now orange, and the seams and holes stay red. Before, everything was red, so laser software saw one job; if it cut the frame first, the pieces could move while their seams were still being cut. Now you can put orange last.

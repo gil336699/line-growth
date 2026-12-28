@@ -1,16 +1,17 @@
+import { Icon } from './Icon'
 import { Modal } from './Modal'
 
-// The quick start card and the ? dialog with every shortcut.
+// The quick start card and the ? dialog with every shortcut. A touch screen has no keys to press and shows no tips, so
+// the quick start names the buttons there, Relax with its icon because phones show only that, and says what fingers do.
 
 export function QuickStart({ onClose }: { onClose: () => void }) {
   return <section className="quick-start glass" aria-labelledby="quick-start-title">
     <h2 id="quick-start-title">Quick start</h2>
     <ol>
-      <li><b>Grow:</b> press <kbd>Space</kbd> and watch the line fold and fill its boundary. Change the forces while it grows, or press <kbd>L</kbd> to relax it without growing.</li>
+      <li><b>Grow:</b> <span className="with-hover">press <kbd>Space</kbd></span><span className="with-touch">tap <b>Grow</b></span> and watch the line fold and fill its boundary. Change the forces while it grows, or <span className="with-hover">press <kbd>L</kbd></span><span className="with-touch">tap <b>Relax</b> <Icon name="relax" /></span> to relax it without growing.</li>
       <li><b>Shape:</b> pick a boundary and a start shape, draw your own lines, or import an SVG: its largest closed path is the boundary and the rest grow. Or switch to <b>Jigsaw</b>: the shape is cut into cells whose seams grow into puzzle pieces; at Maze they lock together.</li>
       <li><b>File:</b> export SVG or DXF at real size for Illustrator, plotters and lasers, or a PNG. A jigsaw also exports a <b>Laser SVG</b>, ready to cut.</li>
     </ol>
-    {/* Tips need a pointer that can hover, so a touch screen gets what its fingers do instead. */}
     <p className="with-hover">Hover over any control to see what it does.</p>
     <p className="with-touch">On the sheet, one finger uses the current tool, and two fingers pan and zoom.</p>
     <button type="button" className="primary" data-tip="Hide this guide. Reopen it from the ? button." onClick={onClose}>Got it</button>

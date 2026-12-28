@@ -316,6 +316,7 @@ details[open] > summary::after { transform: rotate(45deg); }
 .quick-start ol { display: grid; gap: 6px; margin: 0; padding-left: 18px; color: var(--label-2); }
 .quick-start b { color: var(--label); font-weight: 600; }
 .quick-start p { margin: 10px 0 12px; color: var(--label-2); }
+.quick-start .icon { vertical-align: -3px; }
 .quick-start button { width: 100%; min-height: 34px; }
 
 /* The action dock: Generate, Relax, Auto-relax, status, undo. */
@@ -383,11 +384,12 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .help-card dl div { grid-template-columns: 112px 1fr; }
 }
 
-/* Help that depends on the pointer: tips show on hover, which touch screens don't have. */
+/* Help that depends on the pointer: touch screens can't hover to see tips, and have no keys to press. Revert keeps a
+   paragraph a block and a phrase inline. */
 .with-touch { display: none; }
 @media (hover: none) {
   .with-hover { display: none; }
-  .with-touch { display: block; }
+  .with-touch { display: revert; }
 }
 
 /* Larger targets for touch. */
