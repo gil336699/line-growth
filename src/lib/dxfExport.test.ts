@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Strand } from '../growth/engine'
-import { growthDxf } from './dxfExport'
+import { growthDxf, LAYER_BOUNDARY, LAYER_FRAME, LAYER_LINES } from './dxfExport'
 import { MAX_PATH_SEGMENTS } from './pieces'
 import { DEFAULTS } from './settings'
 
@@ -41,5 +41,27 @@ describe('DXF export', () => {
     for (let i = 1; i < p.length; i++) expect(p[i].v[0]).toBe(p[i - 1].v[p[i - 1].v.length - 1])
     expect(p[2].v[p[2].v.length - 1]).toBe(p[0].v[0])
     expect(p.reduce((sum, piece) => sum + piece.v.length - 1, 0)).toBe(n) // every segment once
+  })
+
+  it('puts a jigsaw’s frame last, on an orange layer of its own, with its holes among the seams', () => {
+    const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    const rings = [rect(0, 0, 100, 100), rect(120, 0, 220, 100), rect(20, 20, 40, 40).reverse()]
+    const seam: Strand = { closed: false, points: Float64Array.from([60, 0, 60, 100]) }
+    const read = (over: object) => {
+      const t = growthDxf([seam], rings, { ...DEFAULTS, width: 220, height: 100, ...over }).trimEnd().split('\n'), layers: Record<string, string> = {}, order: string[] = []
+      for (let i = 0; i < t.length; i += 2) {
+        if (t[i] === '0' && t[i + 1] === 'LAYER') layers[t[i + 3]] = t[i + 7]
+        if (t[i] === '0' && (t[i + 1] === 'POLYLINE' || t[i + 1] === 'POINT')) order.push(`${t[i + 1]} ${t[i + 3]}`)
+      }
+      return { layers, order }
+    }
+    // Before 1.8.0 the frame came first, on the seams' layer. 30 is AutoCAD's orange.
+    const jigsaw = read({ mode: 'jigsaw', showBoundary: true, showNodes: true })
+    expect(jigsaw.layers).toEqual({ [LAYER_LINES]: '7', NODES: '1', [LAYER_FRAME]: '30' })
+    expect(jigsaw.order).toEqual([`POLYLINE ${LAYER_LINES}`, `POLYLINE ${LAYER_LINES}`, 'POINT NODES', 'POINT NODES', `POLYLINE ${LAYER_FRAME}`, `POLYLINE ${LAYER_FRAME}`])
+    // Lines mode has a boundary, not a frame.
+    const lines = read({ mode: 'lines', showBoundary: true })
+    expect(lines.layers).toEqual({ [LAYER_LINES]: '7', [LAYER_BOUNDARY]: '4' })
+    expect(lines.order).toEqual([...Array(3).fill(`POLYLINE ${LAYER_BOUNDARY}`), `POLYLINE ${LAYER_LINES}`])
   })
 })

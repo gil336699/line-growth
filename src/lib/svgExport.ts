@@ -2,10 +2,10 @@
 // came from an Illustrator file lines up with the original artwork when pasted in place in it (File › Place would
 // size the drawing to its own lines, not the page, and put it where it's dropped).
 // Like every export, it holds what the view shows: the lines, plus the boundary and nodes when they're on.
-import { insideRings } from '../growth/cells'
 import type { Strand } from '../growth/engine'
 import { signedArea, type Polygon } from '../growth/geometry'
 import { num } from './format'
+import { frameCuts } from './frame'
 import { MAX_PATH_SEGMENTS, pieceRanges, segmentCount } from './pieces'
 import type { Piece } from './render'
 import type { Settings } from './settings'
@@ -182,11 +182,15 @@ export function growthSvg(strands: Strand[], rings: Polygon[], s: Settings, colo
   return `${svg}</svg>\n`
 }
 
-// A jigsaw for a laser cutter: every cut once, as a red hairline with no fill, which laser software reads as a
-// vector cut. Holes in the boundary come first, as inner shapes; then the seams, in the order that keeps the head's
-// travel between them short, each cut from whichever end is nearer; then the outer frame last, so the pieces stay
-// put in the sheet until the end.
+// A jigsaw for a laser cutter: every cut once, as a hairline with no fill, which laser software reads as a vector
+// cut. Holes in the boundary come first, as inner shapes; then the seams, in the order that keeps the head's travel
+// between them short, each cut from whichever end is nearer; then the outer frame last, so the pieces stay put in the
+// sheet until the end.
 export const LASER_RED = '#ff0000'
+// The frame has a colour of its own, as laser software can choose its own order within one colour (all red before
+// 1.8.0). It has to come after red where software runs colours in order: LightBurn's list has blue 01, red 02, orange
+// 05, and Glowforge goes by the colour's value. This is LightBurn's exact orange, as in Voronoi Studio.
+export const LASER_FRAME = '#ff8000'
 // mm: well under the 0.001 inch (0.0254 mm) that Epilog and Universal drivers take as the widest cut line, so
 // rounding on the way through a drawing app can't tip it into an engrave; Trotec and Ponoko ask for about this.
 export const HAIRLINE = 0.01
@@ -221,19 +225,18 @@ export function laserSvg(strands: Strand[], rings: Polygon[], s: Settings): stri
   // Always a physical size, in inches when the units are inches and millimetres otherwise: laser software reads a
   // size with no unit as pixels at 96 to the inch, so the px units' pixels would cut the puzzle at the wrong size.
   const size = s.units === 'in' ? sizeAttributes(s) : sizeAttributes({ ...s, units: 'mm' })
+  const group = (id: string, colour: string) => `<g id="${id}" fill="none" stroke="${colour}" stroke-width="${HAIRLINE}" stroke-linecap="round" stroke-linejoin="round">\n`
   let svg = `<?xml version="1.0" encoding="UTF-8"?>\n`
     + `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 ${num(s.width)} ${num(s.height)}">\n`
     + `<title>Line Growth jigsaw, laser cut</title>\n`
-    + `<g id="cut" fill="none" stroke="${LASER_RED}" stroke-width="${HAIRLINE}" stroke-linecap="round" stroke-linejoin="round">\n`
-  // A ring inside an odd number of others is a hole, cut first as an inner shape. The rest are outlines (an
-  // imported frame can have several apart), cut last, the largest at the very end, so the pieces stay put.
-  const depth = rings.map((r, i) => rings.reduce((n, q, k) => n + (k !== i && r.length && insideRings([q], r[0][0], r[0][1]) ? 1 : 0), 0))
-  rings.forEach((r, i) => { if (depth[i] % 2 === 1) svg += `<path id="hole-${i}" d="${ringsPath([r])}"/>\n` })
+    + group('cut', LASER_RED)
+  const { holes, outlines } = frameCuts(rings)
+  for (const i of holes) svg += `<path id="hole-${i}" d="${ringsPath([rings[i]])}"/>\n`
   for (const { index, reversed } of laserOrder(strands)) {
     const strand = reversed ? reversedStrand(strands[index]) : strands[index]
     for (const d of strandPaths(strand, s.smoothCurves)) svg += `<path d="${d}"/>\n`
   }
-  const outlines = rings.map((_, i) => i).filter(i => depth[i] % 2 === 0).sort((a, b) => Math.abs(signedArea(rings[a])) - Math.abs(signedArea(rings[b])))
+  if (outlines.length) svg += `</g>\n${group('cut-last', LASER_FRAME)}`
   outlines.forEach((i, k) => { svg += `<path id="${k === outlines.length - 1 ? 'frame' : `frame-${i}`}" d="${ringsPath([rings[i]])}"/>\n` })
   return `${svg}</g>\n</svg>\n`
 }

@@ -1,5 +1,13 @@
 # Line Growth Changelog
 
+## 1.8.0 2026-12-27
+
+- **Cut a jigsaw's frame last.** In the Laser SVG the frame is now orange, and the seams and holes stay red. Before, everything was red, so laser software saw one job; if it cut the frame first, the pieces could move while their seams were still being cut. Now you can put orange last.
+- **The DXF has the frame on a layer of its own.** It's orange, on `FRAME`, and comes last. It used to come first, on `LINES` with the seams. If your CAM picks up `LINES`, add `FRAME`. Holes in the frame stay with the seams, since they're cut first.
+- **Your laser software now shows two colours to set up.** Set both to cut, with orange last. If your laser cuts only certain colours, such as red, change the frame to one of them. The File tab says so.
+- Why orange: some programs run colours in a fixed order, and blue, the usual second colour, can come before red. In LightBurn's list, blue is 01, red 02 and orange 05. Voronoi Studio's cut files use the same colours.
+- Nothing else in the files changed: on 24 designs, 12 of them jigsaws, every line is the same, and line drawings are the same to the last byte. In Illustrator the frame comes in orange from both files. LightBurn wasn't at hand to try, so look at its preview before the first cut. There are 113 tests, 2 of them new.
+
 ## 1.7.1 2026-12-27
 
 - **The quick start fits touch screens.** It told everyone to "Hover over any control to see what it does", also on phones and tablets, where nothing can hover. A touch screen now reads "On the sheet, one finger uses the current tool, and two fingers pan and zoom." With a mouse it says what it did before.

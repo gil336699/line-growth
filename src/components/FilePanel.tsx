@@ -32,16 +32,17 @@ export const FilePanel = memo(function FilePanel({ s, change, splitInto, unsaved
 
     {s.mode === 'jigsaw' && <Section title="For laser cutting">
       <div className="button-row">
-        <Button className="primary" tip={`Every cut once, as a red hairline with no fill, in ${fileUnits} at real size: any holes first, then the seams in an order that keeps the laser’s travel short, then the frame last, so the pieces stay put until the end.`}
+        <Button className="primary" tip={`Every cut once, as a hairline with no fill, in ${fileUnits} at real size: any holes first, then the seams in an order that keeps the laser’s travel short, both in red, then the frame in orange, so you can cut it last and the pieces stay put until the end.`}
           unavailable={busy} onClick={() => onExport('laser')}>Laser SVG</Button>
       </div>
-      <p className="hint">Red hairlines, 0.01 mm wide. Epilog, Universal and Trotec drivers read them as cuts. In LightBurn, set the red layer to Line at cutting speed and power; in Glowforge or xTool, set it to Cut. Some cutting services ask for another colour. Curves are smooth when Smooth curves, below, is on. No kerf offset is needed: each seam is cut once, and the kerf (about 0.1–0.3 mm, wider on a diode laser) becomes the play between pieces. If your software re-orders cuts, keep its inner-shapes-first option on. Try a test cut of a corner first.</p>
+      <p className="hint">Hairlines, 0.01 mm wide: seams and holes are red, the frame is orange. Set both colours to cut, orange last: Line at cutting speed and power in LightBurn, Cut in Glowforge or xTool. Epilog, Universal and Trotec drivers read red hairlines as cuts; if yours cuts only certain colours, change the frame to one of them. Some cutting services ask for other colours.</p>
+      <p className="hint">Curves are smooth when Smooth curves, below, is on. No kerf offset is needed: each seam is cut once, and the kerf (about 0.1–0.3 mm, wider on a diode laser) becomes the play between pieces. If your software re-orders cuts, keep its inner-shapes-first option on. Try a test cut of a corner first.</p>
     </Section>}
 
     <Section title={s.mode === 'jigsaw' ? 'For Illustrator and CAD' : 'For Illustrator, plotters and lasers'}>
       <div className="button-row">
         <Button tip={s.mode === 'jigsaw' ? `The seams and frame as paths at real size, in ${fileUnits}, with each piece as a closed shape in its own colour underneath when Fill is on. For drawing, not cutting: the frame comes first and the fills overlap. Use Laser SVG to cut.` : `The lines as paths at real size, sized in ${fileUnits}, on a page the size of the sheet. Opens in Illustrator, Inkscape, Figma and laser software.`} unavailable={busy} onClick={() => onExport('svg')}>SVG</Button>
-        <Button tip={`AutoCAD R12 DXF in ${s.units === 'in' ? 'inches' : 'millimetres'}, one polyline per line (past Illustrator’s limit, polylines that meet end to end), for CAD, plotters and CAM.${s.mode === 'jigsaw' ? ' The frame comes first: for cutting, use Laser SVG, or cut the frame last in your CAM.' : ''}`} unavailable={busy} onClick={() => onExport('dxf')}>DXF</Button>
+        <Button tip={`AutoCAD R12 DXF in ${s.units === 'in' ? 'inches' : 'millimetres'}, one polyline per line (past Illustrator’s limit, polylines that meet end to end), for CAD, plotters and CAM.${s.mode === 'jigsaw' ? ' The frame is orange, on a layer of its own (FRAME), and comes last, so you can cut it last.' : ''}`} unavailable={busy} onClick={() => onExport('dxf')}>DXF</Button>
       </div>
       <SwitchField label="Smooth curves" checked={s.smoothCurves}
         tip="Write SVG lines as smooth curves through every node, with fewer corners. Off writes straight segments between nodes, as the Illustrator panel did."

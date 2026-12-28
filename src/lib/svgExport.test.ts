@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Strand } from '../growth/engine'
 import type { Polygon } from '../growth/geometry'
 import { DEFAULTS, sanitizeSettings } from './settings'
-import { exportContents, fillPath, growthSvg, laserSvg, MAX_PATH_SEGMENTS, strandPath, strandPaths } from './svgExport'
+import { exportContents, fillPath, growthSvg, LASER_FRAME, LASER_RED, laserSvg, MAX_PATH_SEGMENTS, strandPath, strandPaths } from './svgExport'
 
 const circle = (n: number, closed = true): Strand => {
   const points = new Float64Array(n * 2)
@@ -139,5 +139,17 @@ describe('Laser SVG', () => {
     const svg = laserSvg([seam(60), seam(170)], rings, sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', width: 220, height: 100 }))
     const paths = [...svg.matchAll(/<path( id="([^"]+)")? d="/g)].map(m => m[2] ?? 'seam')
     expect(paths).toEqual(['hole-2', 'seam', 'seam', 'frame-0', 'frame'])
+    // Every outline is orange, so it can be cut last (all red before 1.8.0); holes and seams stay red.
+    const groups = [...svg.matchAll(/<g id="([^"]+)" fill="none" stroke="([^"]+)" stroke-width="0.01"[^>]*>\n(.*?)<\/g>/gs)].map(m => [m[1], m[2], m[3].match(/<path/g)?.length])
+    expect(groups).toEqual([['cut', LASER_RED, 3], ['cut-last', LASER_FRAME, 2]])
+    expect(svg.split('cut-last')[1]).toMatch(/id="frame-0".*id="frame"/s)
+  })
+
+  it('has a frame colour that comes after red where laser software runs colours in order', () => {
+    // By value (Glowforge), by brightness, and by place in LightBurn's list of layers.
+    const value = (c: string) => parseInt(c.slice(1), 16)
+    const light = (c: string) => [1, 3, 5].reduce((sum, i, k) => sum + [0.2126, 0.7152, 0.0722][k] * parseInt(c.slice(i, i + 2), 16), 0)
+    const lightBurn = ['#000000', '#0000ff', '#ff0000', '#00e000', '#d0d000', '#ff8000', '#00e0e0', '#ff00ff']
+    for (const place of [value, light, (c: string) => lightBurn.indexOf(c)]) expect(place(LASER_FRAME)).toBeGreaterThan(place(LASER_RED))
   })
 })
