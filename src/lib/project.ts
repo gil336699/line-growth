@@ -6,6 +6,7 @@ import type { Polygon, Vec } from '../growth/geometry'
 import type { Path } from '../growth/seeds'
 import { jigsawMatches, jigsawOf, resetState, type Design, type Imported, type SizedBy } from './design'
 import { jigsawJoints } from '../growth/jigsaw'
+import type { Outline, Side } from './outline'
 import { sanitizeSettings } from './settings'
 
 export const SCHEMA = 'line-growth/project'
@@ -20,7 +21,10 @@ export function serializeProject(d: Design): string {
     schema: SCHEMA,
     version: VERSION,
     settings: d.settings,
-    imported: d.imported && { name: d.imported.name, sized: d.imported.sized, width: d.imported.width, height: d.imported.height, rings: d.imported.rings.map(pairs) },
+    imported: d.imported && {
+      name: d.imported.name, sized: d.imported.sized, width: d.imported.width, height: d.imported.height, rings: d.imported.rings.map(pairs),
+      ...(d.imported.curves ? { curves: d.imported.curves } : {}),
+    },
     start: d.custom.map(p => ({ closed: p.closed, points: pairs(p.points) })),
     growth: {
       step: d.state.step, lines: d.state.strands.map(s => ({ closed: s.closed, points: Array.from(s.points) })),
@@ -41,6 +45,15 @@ function readLines(raw: unknown, what: string): { closed: boolean; points: numbe
     if (!l || typeof l !== 'object' || !isNumbers(l.points)) throw new ProjectError(`The ${what} in this project file are damaged.`)
     return { closed: Boolean(l.closed), points: l.points }
   })
+}
+
+// An imported boundary's outlines as drawn: one for each ring, or null. They only make exports smoother, so if they're
+// damaged the rings are used alone, as for a file from before 1.10.0.
+function readCurves(raw: unknown, rings: number): (Outline | null)[] | undefined {
+  const good = (o: Outline | null) => o === null || (isNumbers(o?.start) && o.start.length === 2 && Array.isArray(o.sides) && o.sides.length > 0
+    && o.sides.every((side: Side) => isNumbers(side) && (side.length === 2 || side.length === 6))
+    && o.sides[o.sides.length - 1].slice(-2).every((v, i) => v === o.start[i]))
+  return Array.isArray(raw) && raw.length === rings && raw.every(good) ? raw as (Outline | null)[] : undefined
 }
 
 // A jigsaw's joints: each a list of line ends (line × 2, + 1 for its last node) that stay together, fixed or free,
@@ -80,7 +93,8 @@ export function parseProject(text: string): Design & { note?: string } {
     const width = Number(im.width), height = Number(im.height)
     if (rings.length && width > 0 && height > 0) {
       const sized: SizedBy = im.sized === 'file' || im.sized === 'illustrator' ? im.sized : 'css'
-      imported = { name: typeof im.name === 'string' ? im.name : 'imported shape', sized, width, height, rings }
+      const curves = rings.length === (im.rings as unknown[]).length ? readCurves(im.curves, rings.length) : undefined
+      imported = { name: typeof im.name === 'string' ? im.name : 'imported shape', sized, width, height, rings, ...(curves ? { curves } : {}) }
     }
   }
   if (settings.shape === 'imported' && !imported) settings = { ...settings, shape: 'rect' }

@@ -3,10 +3,24 @@
 // nearest edge?" fast enough to ask for every node on every step.
 import { boxOf, overlaps, resample, type Box, type Polygon, type Vec } from './geometry'
 
+// Whether a ring turns the same way at every corner, once round.
+function turnsOneWay(ring: Polygon): boolean {
+  let left = false, right = false, turned = 0
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % ring.length], [cx, cy] = ring[(i + 2) % ring.length]
+    const cross = (bx - ax) * (cy - by) - (by - ay) * (cx - bx), dot = (bx - ax) * (cx - bx) + (by - ay) * (cy - by)
+    if (cross > 0) left = true
+    else if (cross < 0) right = true
+    turned += Math.atan2(cross, dot)
+  }
+  return !(left && right) && Math.abs(turned) < Math.PI * 3
+}
+
 export class Boundary {
   readonly rings: Polygon[]
   readonly box: Box
   readonly length: number
+  readonly convex: boolean // one ring that never turns in, so no line between two points inside leaves it
   private readonly ex0: Float64Array; private readonly ey0: Float64Array
   private readonly ex1: Float64Array; private readonly ey1: Float64Array
   private readonly cols: number; private readonly rows: number
@@ -39,6 +53,7 @@ export class Boundary {
       length += run
     })
     this.length = length
+    this.convex = this.rings.length === 1 && turnsOneWay(this.rings[0])
     const [x0, y0, x1, y1] = this.box
     const w = Math.max(1e-9, x1 - x0), h = Math.max(1e-9, y1 - y0)
     const side = Math.max(4, Math.min(256, Math.round(Math.sqrt(n))))
@@ -198,6 +213,46 @@ export class Boundary {
       else out.push([t0, t1])
     }
     return out
+  }
+
+  // Whether the segment a–b crosses or touches any edge, or comes within a millionth of a millimetre, as a node put back
+  // on the edge can be that far off it. Asked for every line on every step, so it's kept plain.
+  private meets(ax: number, ay: number, bx: number, by: number): boolean {
+    const near = 1e-6
+    const x0 = Math.min(ax, bx) - near, x1 = Math.max(ax, bx) + near, y0 = Math.min(ay, by) - near, y1 = Math.max(ay, by) + near
+    const nearA = near * Math.hypot(bx - ax, by - ay)
+    const c0 = Math.min(this.cols - 1, Math.max(0, Math.floor((x0 - this.box[0]) / this.cw))), c1 = Math.min(this.cols - 1, Math.max(0, Math.floor((x1 - this.box[0]) / this.cw)))
+    const r0 = Math.min(this.rows - 1, Math.max(0, Math.floor((y0 - this.box[1]) / this.ch))), r1 = Math.min(this.rows - 1, Math.max(0, Math.floor((y1 - this.box[1]) / this.ch)))
+    const { ex0, ey0, ex1, ey1 } = this
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const bucket = this.buckets[r * this.cols + c]
+      for (let i = 0; i < bucket.length; i++) {
+        const e = bucket[i], px = ex0[e], py = ey0[e], qx = ex1[e], qy = ey1[e]
+        if ((px < x0 && qx < x0) || (px > x1 && qx > x1) || (py < y0 && qy < y0) || (py > y1 && qy > y1)) continue
+        const p = (bx - ax) * (py - ay) - (by - ay) * (px - ax), q = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax)
+        if ((p > nearA && q > nearA) || (p < -nearA && q < -nearA)) continue
+        const a = (qx - px) * (ay - py) - (qy - py) * (ax - px), b = (qx - px) * (by - py) - (qy - py) * (bx - px)
+        const nearE = near * (Math.abs(qx - px) + Math.abs(qy - py))
+        if ((a > nearE && b > nearE) || (a < -nearE && b < -nearE)) continue
+        return true
+      }
+    }
+    return false
+  }
+
+  // How far the segment a–b strays outside the shape: over a hole, or past the edge where it turns in. Its ends can both be
+  // inside.
+  strays(ax: number, ay: number, bx: number, by: number): number {
+    if (this.convex || this.empty || !this.meets(ax, ay, bx, by)) return 0
+    let from = 0, deepest = 0
+    for (const [t0, t1] of [...this.clipSegment(ax, ay, bx, by), [1, 1]]) {
+      if (t0 - from > 1e-9) for (const part of [0.25, 0.5, 0.75]) {
+        const t = from + (t0 - from) * part, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, [px, py] = this.closest(x, y)
+        deepest = Math.max(deepest, Math.hypot(px - x, py - y))
+      }
+      from = t1
+    }
+    return deepest
   }
 
   // Fixed points along every ring, `spacing` apart, that push growing lines away from the edge. Each carries

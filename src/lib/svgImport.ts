@@ -1,11 +1,13 @@
 // Reads every path in an SVG file, open and closed, in millimetres on the file's own page, so a drawing from
 // Illustrator can become the boundary and the lines to grow, and the result lines up with it again. Plain
 // TypeScript with no DOM, so it runs in tests too. Curves and arcs are flattened into short straight
-// segments and transforms are applied.
+// segments and transforms are applied. A closed path with curves keeps them as well, for exports.
 import type { Vec } from '../growth/geometry'
 import type { SizedBy } from './design'
+import { arcSides, closeOutline, cubic, mapOutline, type Outline, type Side } from './outline'
 
-export type SvgPath = { closed: boolean; points: Vec[]; element: number } // element: subpaths of one compound path share it
+// element: subpaths of one compound path share it. outline: a closed path with curves, as drawn
+export type SvgPath = { closed: boolean; points: Vec[]; element: number; outline?: Outline }
 export type SvgDrawing = {
   width: number; height: number // the page, in mm
   paths: SvgPath[] // in file order
@@ -66,24 +68,12 @@ export function parseTransform(text: string | undefined): Matrix {
 
 // ---------- path data ----------
 
-type Subpath = { points: Vec[]; closed: boolean }
+type Subpath = { points: Vec[]; closed: boolean; sides: Side[] } // points: flattened; sides: as drawn
 
-function cubic(out: Vec[], p0: Vec, p1: Vec, p2: Vec, p3: Vec, tol: number, depth = 0) {
-  // Flat enough when both control points are within tol of the chord.
-  const dx = p3[0] - p0[0], dy = p3[1] - p0[1], len = Math.hypot(dx, dy)
-  const d1 = len > 1e-12 ? Math.abs((p1[0] - p0[0]) * dy - (p1[1] - p0[1]) * dx) / len : Math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-  const d2 = len > 1e-12 ? Math.abs((p2[0] - p0[0]) * dy - (p2[1] - p0[1]) * dx) / len : Math.hypot(p2[0] - p0[0], p2[1] - p0[1])
-  if (depth >= 16 || Math.max(d1, d2) <= tol) { out.push(p3); return }
-  const mid = (a: Vec, b: Vec): Vec => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-  const a = mid(p0, p1), b = mid(p1, p2), c = mid(p2, p3), ab = mid(a, b), bc = mid(b, c), m = mid(ab, bc)
-  cubic(out, p0, a, ab, m, tol, depth + 1)
-  cubic(out, m, bc, c, p3, tol, depth + 1)
-}
-
-// SVG's endpoint arc, turned into points (SVG spec, appendix F.6).
-function arc(out: Vec[], p0: Vec, rx: number, ry: number, rotation: number, large: boolean, sweep: boolean, p1: Vec, tol: number) {
+// SVG's endpoint arc, turned into points and Bézier curves (SVG spec, appendix F.6).
+function arc({ points: out, sides }: Subpath, p0: Vec, rx: number, ry: number, rotation: number, large: boolean, sweep: boolean, p1: Vec, tol: number) {
   rx = Math.abs(rx); ry = Math.abs(ry)
-  if (rx < 1e-12 || ry < 1e-12 || (p0[0] === p1[0] && p0[1] === p1[1])) { out.push(p1); return }
+  if (rx < 1e-12 || ry < 1e-12 || (p0[0] === p1[0] && p0[1] === p1[1])) { out.push(p1); sides.push([p1[0], p1[1]]); return }
   const phi = (rotation * Math.PI) / 180, cos = Math.cos(phi), sin = Math.sin(phi)
   const hx = (p0[0] - p1[0]) / 2, hy = (p0[1] - p1[1]) / 2
   const x1 = cos * hx + sin * hy, y1 = -sin * hx + cos * hy
@@ -102,11 +92,12 @@ function arc(out: Vec[], p0: Vec, rx: number, ry: number, rotation: number, larg
   const r = Math.max(rx, ry)
   const step = tol < r ? 2 * Math.acos(1 - tol / r) : Math.PI / 2
   const n = Math.min(1000, Math.max(1, Math.ceil(Math.abs(dt) / step)))
+  const place = (x: number, y: number): Vec => [cos * (rx * x) - sin * (ry * y) + cx, sin * (rx * x) + cos * (ry * y) + cy]
   for (let i = 1; i <= n; i++) {
     const t = t0 + (dt * i) / n
-    const ex = rx * Math.cos(t), ey = ry * Math.sin(t)
-    out.push(i === n ? p1 : [cos * ex - sin * ey + cx, sin * ex + cos * ey + cy])
+    out.push(i === n ? p1 : place(Math.cos(t), Math.sin(t)))
   }
+  sides.push(...arcSides(place, t0, dt, p1))
 }
 
 export function parsePathData(d: string, tol: number): Subpath[] {
@@ -131,10 +122,15 @@ export function parsePathData(d: string, tol: number): Subpath[] {
   let command = ''
   const begin = (px: number, py: number) => {
     if (current && current.points.length) subpaths.push(current)
-    current = { points: [[px, py]], closed: false }
+    current = { points: [[px, py]], closed: false, sides: [] }
     startX = px; startY = py
   }
-  const lineTo = (px: number, py: number) => { if (!current) begin(x, y); current!.points.push([px, py]) }
+  const lineTo = (px: number, py: number) => { if (!current) begin(x, y); current!.points.push([px, py]); current!.sides.push([px, py]) }
+  const curveTo = (c1: Vec, c2: Vec, p: Vec) => {
+    if (!current) begin(x, y)
+    cubic(current!.points, [x, y], c1, c2, p, tol)
+    current!.sides.push([...c1, ...c2, ...p])
+  }
 
   while (i < d.length) {
     skip()
@@ -160,8 +156,7 @@ export function parsePathData(d: string, tol: number): Subpath[] {
         if (C === 'C') c1 = [readNumber() + ox, readNumber() + oy]
         else c1 = lastCtrl ? [2 * x - lastCtrl[0], 2 * y - lastCtrl[1]] : [x, y]
         const c2: Vec = [readNumber() + ox, readNumber() + oy], p: Vec = [readNumber() + ox, readNumber() + oy]
-        if (!current) begin(x, y)
-        cubic(current!.points, [x, y], c1, c2, p, tol)
+        curveTo(c1, c2, p)
         lastCtrl = c2; lastQuad = null; x = p[0]; y = p[1]
         break
       }
@@ -170,8 +165,7 @@ export function parsePathData(d: string, tol: number): Subpath[] {
         if (C === 'Q') q = [readNumber() + ox, readNumber() + oy]
         else q = lastQuad ? [2 * x - lastQuad[0], 2 * y - lastQuad[1]] : [x, y]
         const p: Vec = [readNumber() + ox, readNumber() + oy]
-        if (!current) begin(x, y)
-        cubic(current!.points, [x, y], [x + (2 / 3) * (q[0] - x), y + (2 / 3) * (q[1] - y)], [p[0] + (2 / 3) * (q[0] - p[0]), p[1] + (2 / 3) * (q[1] - p[1])], p, tol)
+        curveTo([x + (2 / 3) * (q[0] - x), y + (2 / 3) * (q[1] - y)], [p[0] + (2 / 3) * (q[0] - p[0]), p[1] + (2 / 3) * (q[1] - p[1])], p)
         lastQuad = q; lastCtrl = null; x = p[0]; y = p[1]
         break
       }
@@ -179,7 +173,7 @@ export function parsePathData(d: string, tol: number): Subpath[] {
         const rx = readNumber(), ry = readNumber(), rotation = readNumber(), large = readFlag(), sweep = readFlag()
         const p: Vec = [readNumber() + ox, readNumber() + oy]
         if (!current) begin(x, y)
-        arc(current!.points, [x, y], rx, ry, rotation, large, sweep, p, tol)
+        arc(current!, [x, y], rx, ry, rotation, large, sweep, p, tol)
         x = p[0]; y = p[1]; lastCtrl = lastQuad = null
         break
       }
@@ -281,38 +275,43 @@ function ellipsePoints(cx: number, cy: number, rx: number, ry: number, tol: numb
   return Array.from({ length: n }, (_, i): Vec => [cx + rx * Math.cos((i / n) * Math.PI * 2), cy + ry * Math.sin((i / n) * Math.PI * 2)])
 }
 
-function rectPoints(a: Attributes, tol: number): Vec[] | null {
+function rectPath(a: Attributes, tol: number): Pick<Subpath, 'points' | 'sides'> | null {
   const x = Number(a.x ?? 0) || 0, y = Number(a.y ?? 0) || 0, w = Number(a.width), h = Number(a.height)
   if (!(w > 0 && h > 0)) return null
   let rx = a.rx !== undefined ? Number(a.rx) : NaN, ry = a.ry !== undefined ? Number(a.ry) : NaN
   if (!Number.isFinite(rx)) rx = Number.isFinite(ry) ? ry : 0
   if (!Number.isFinite(ry)) ry = rx
   rx = Math.min(Math.max(0, rx), w / 2); ry = Math.min(Math.max(0, ry), h / 2)
-  if (rx < 1e-12 || ry < 1e-12) return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+  if (rx < 1e-12 || ry < 1e-12) return { points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], sides: [] }
   const d = `M${x + rx} ${y}H${x + w - rx}A${rx} ${ry} 0 0 1 ${x + w} ${y + ry}V${y + h - ry}A${rx} ${ry} 0 0 1 ${x + w - rx} ${y + h}`
     + `H${x + rx}A${rx} ${ry} 0 0 1 ${x} ${y + h - ry}V${y + ry}A${rx} ${ry} 0 0 1 ${x + rx} ${y}Z`
-  return parsePathData(d, tol)[0]?.points ?? null
+  return parsePathData(d, tol)[0] ?? null
 }
 
 // Every path drawn by one element, in its own coordinates. Open paths whose ends meet count as closed.
-function pathsOf(name: string, a: Attributes, tol: number): { closed: boolean; points: Vec[] }[] {
-  const out: { closed: boolean; points: Vec[] }[] = []
-  const add = (points: Vec[], closed: boolean) => {
+// outline is every path's, closed, as a clipping path's open paths are closed too.
+type Found = { closed: boolean; points: Vec[]; outline?: Outline }
+function pathsOf(name: string, a: Attributes, tol: number): Found[] {
+  const out: Found[] = []
+  const add = (points: Vec[], closed: boolean, sides: Side[] = []) => {
     if (points.length < 2) return
     const first = points[0], last = points[points.length - 1]
     const meets = points.length > 2 && Math.hypot(first[0] - last[0], first[1] - last[1]) <= tol * 4
+    const outline = closeOutline(first, sides, tol * 4)
     if (closed || meets) {
       const ring = meets ? points.slice(0, -1) : points
-      if (ring.length >= 3) out.push({ closed: true, points: ring })
+      if (ring.length >= 3) out.push({ closed: true, points: ring, outline })
       else if (ring.length === 2) out.push({ closed: false, points: ring })
-    } else out.push({ closed: false, points })
+    } else out.push({ closed: false, points, outline })
   }
-  if (name === 'path' && a.d) for (const sub of parsePathData(a.d, tol)) add(sub.points, sub.closed)
-  else if (name === 'rect') { const p = rectPoints(a, tol); if (p) add(p, true) }
-  else if (name === 'circle') { const r = Number(a.r); if (r > 0) add(ellipsePoints(Number(a.cx ?? 0) || 0, Number(a.cy ?? 0) || 0, r, r, tol), true) }
+  const addEllipse = (cx: number, cy: number, rx: number, ry: number) =>
+    add(ellipsePoints(cx, cy, rx, ry, tol), true, arcSides((x, y) => [cx + rx * x, cy + ry * y], 0, Math.PI * 2, [cx + rx, cy]))
+  if (name === 'path' && a.d) for (const sub of parsePathData(a.d, tol)) add(sub.points, sub.closed, sub.sides)
+  else if (name === 'rect') { const p = rectPath(a, tol); if (p) add(p.points, true, p.sides) }
+  else if (name === 'circle') { const r = Number(a.r); if (r > 0) addEllipse(Number(a.cx ?? 0) || 0, Number(a.cy ?? 0) || 0, r, r) }
   else if (name === 'ellipse') {
     const rx = Number(a.rx), ry = Number(a.ry ?? a.rx)
-    if (rx > 0 && ry > 0) add(ellipsePoints(Number(a.cx ?? 0) || 0, Number(a.cy ?? 0) || 0, rx, ry, tol), true)
+    if (rx > 0 && ry > 0) addEllipse(Number(a.cx ?? 0) || 0, Number(a.cy ?? 0) || 0, rx, ry)
   } else if (name === 'polygon' || name === 'polyline') {
     const v = numbers(a.points ?? '')
     const points: Vec[] = []
@@ -321,6 +320,8 @@ function pathsOf(name: string, a: Attributes, tol: number): { closed: boolean; p
   } else if (name === 'line') add([[Number(a.x1 ?? 0) || 0, Number(a.y1 ?? 0) || 0], [Number(a.x2 ?? 0) || 0, Number(a.y2 ?? 0) || 0]], false)
   return out
 }
+
+const placed = ({ outline }: { outline?: Outline }, m: Matrix) => (outline ? { outline: mapOutline(outline, p => apply(m, p)) } : {})
 
 // Every path in a file, in millimetres from the page's top-left corner. tolerance: how far flattened curves
 // may stray, in mm.
@@ -339,7 +340,7 @@ export function readSvgDrawing(text: string, tolerance = 0.02): SvgDrawing {
   const clipClass = clipClasses(text)
   const displayClass = displayClasses(text)
   const isHidden = (a: Attributes) => hiddenBy(a, displayClass)
-  const clips = new Map<string, { shapes: { points: Vec[]; element: number }[]; elements: number }>()
+  const clips = new Map<string, { shapes: Omit<SvgPath, 'closed'>[]; elements: number }>()
   const clipUses: { id: string; m: Matrix }[] = []
   let clipTotal = 0, pictures = 0
   // clip: the clipping path whose outline this element is part of
@@ -398,7 +399,7 @@ export function readSvgDrawing(text: string, tolerance = 0.02): SvgDrawing {
       for (const path of found) {
         total += path.points.length
         if (total > MAX_POINTS) throw new SvgShapeError(TOO_DETAILED)
-        paths.push({ closed: path.closed, points: path.points.map(p => apply(m, p)), element })
+        paths.push({ closed: path.closed, points: path.points.map(p => apply(m, p)), element, ...(path.closed ? placed(path, m) : {}) })
       }
       element++
     } else if (clip && shape) {
@@ -411,7 +412,7 @@ export function readSvgDrawing(text: string, tolerance = 0.02): SvgDrawing {
         if (path.points.length < 3) continue
         clipTotal += path.points.length
         if (clipTotal > MAX_POINTS) throw new SvgShapeError(TOO_DETAILED)
-        entry.shapes.push({ points: path.points.map(p => apply(m, p)), element: entry.elements })
+        entry.shapes.push({ points: path.points.map(p => apply(m, p)), element: entry.elements, ...placed(path, m) })
       }
       entry.elements++
     }
@@ -427,9 +428,9 @@ export function readSvgDrawing(text: string, tolerance = 0.02): SvgDrawing {
   if (!paths.length && clips.size) {
     const used = clipUses.filter(u => clips.get(u.id)?.shapes.length)
     // A clip used in a way this reader doesn't follow is placed on the page as it is.
-    const placed = used.length ? used : [...clips.keys()].map(id => ({ id, m: rootM }))
+    const uses = used.length ? used : [...clips.keys()].map(id => ({ id, m: rootM }))
     const seen = new Set<string>()
-    for (const { id, m } of placed) {
+    for (const { id, m } of uses) {
       const key = `${id} ${m.join(' ')}`
       if (seen.has(key)) continue
       seen.add(key)
@@ -437,7 +438,7 @@ export function readSvgDrawing(text: string, tolerance = 0.02): SvgDrawing {
       for (const s of shapes) {
         total += s.points.length
         if (total > MAX_POINTS) throw new SvgShapeError(TOO_DETAILED)
-        paths.push({ closed: true, points: s.points.map(p => apply(m, p)), element: element + s.element })
+        paths.push({ closed: true, points: s.points.map(p => apply(m, p)), element: element + s.element, ...placed(s, m) })
       }
       element += elements
     }
@@ -453,9 +454,19 @@ export function readSvgDrawing(text: string, tolerance = 0.02): SvgDrawing {
   return { width: pageW, height: pageH, paths, units, fromClip }
 }
 
+// The same drawing on a page k times the size.
+export function scaleDrawing(d: SvgDrawing, k: number): SvgDrawing {
+  const scale = ([x, y]: Vec): Vec => [x * k, y * k]
+  return {
+    ...d, width: d.width * k, height: d.height * k,
+    paths: d.paths.map(p => ({ ...p, points: p.points.map(scale), ...(p.outline ? { outline: mapOutline(p.outline, scale) } : {}) })),
+  }
+}
+
 // ---------- Capture ----------
 
-export type Capture = { boundary: Vec[][] | null; grow: { closed: boolean; points: Vec[] }[]; outside: number }
+// curves: for each of the boundary's rings, its outline as drawn, or null where every side is straight. Left out when all are.
+export type Capture = { boundary: Vec[][] | null; curves?: (Outline | null)[]; grow: { closed: boolean; points: Vec[] }[]; outside: number }
 
 const boxArea = (points: Vec[]) => {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
@@ -469,12 +480,14 @@ export function captureDrawing(drawing: SvgDrawing, inside?: (x: number, y: numb
   let best = -1, bestArea = -1
   drawing.paths.forEach((p, i) => { if (p.closed) { const a = boxArea(p.points); if (a > bestArea) { bestArea = a; best = i } } })
   const element = best >= 0 ? drawing.paths[best].element : -1
-  const boundary = best >= 0 ? drawing.paths.filter(p => p.element === element && p.closed).map(p => p.points) : null
+  const edge = best >= 0 ? drawing.paths.filter(p => p.element === element && p.closed) : null
+  const boundary = edge && edge.map(p => p.points)
+  const curves = edge?.some(p => p.outline) ? edge.map(p => p.outline ?? null) : undefined
   let outside = 0
   const grow = drawing.paths.filter(p => !(p.element === element && p.closed)).filter(p => {
     if (!inside || p.points.some(([x, y]) => inside(x, y))) return true
     outside++
     return false
   }).map(p => ({ closed: p.closed, points: p.points }))
-  return { boundary, grow, outside }
+  return { boundary, ...(curves ? { curves } : {}), grow, outside }
 }

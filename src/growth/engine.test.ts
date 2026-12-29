@@ -322,6 +322,42 @@ describe('growth step', () => {
     }
   })
 
+  it('sees a line across a notch from edge to edge, even when rounding puts its ends just outside', () => {
+    const b = new Boundary([[[0, 0], [10, 0], [10, 10], [5, 3], [0, 10]]])
+    for (const off of [-1e-12, 0, 1e-12]) {
+      expect(b.strays(2.5 + off, 6.5 + off, 7.5 - off, 6.5 + off)).toBeGreaterThan(1.9)
+      expect(b.strays(2.5 + off, 6.5 + off, 2.5, 1)).toBeLessThan(1e-9)
+    }
+    expect(b.strays(4.99, 3.02, 5.01, 3.02)).toBeLessThan(0.02) // a hair across the notch's tip
+  })
+
+  it('lets a line that starts across a hole move, rather than freezing it there', () => {
+    const line = toStrand(Array.from({ length: 41 }, (_, i): Vec => [50 + i * 5, 150]), false)
+    const g = new Grower([line], 0, params({ randomness: 0 }), new Boundary([square, ellipseRing(152, 156, 12, 12, 0.01)]))
+    const before = g.strands[0].points.slice()
+    for (let i = 0; i < 5; i++) g.stepOnce()
+    const moved = Array.from(before, (v, i) => Math.abs(v - g.strands[0].points[i]))
+    expect(Math.max(...moved.slice(36, 48))).toBeGreaterThan(0.01) // beside and over the hole
+  })
+
+  it('keeps lines held at their length inside too, as pulling one short would take it across a bay', () => {
+    const u: Polygon = [[0, 0], [100, 0], [100, 100], [70, 100], [70, 30], [30, 30], [30, 100], [0, 100]]
+    const line = toStrand(resample([[15, 95], [15, 15], [85, 15], [85, 95]], false, 5), false), b = new Boundary([u])
+    for (const length of [100, 50]) {
+      const g = new Grower([{ closed: false, points: line.points.slice() }], 0, params({ segmentLength: 5, repelRadius: 10, repulsion: 0.2, relax: true }), b, [{ ends: [0], fixed: true }, { ends: [1], fixed: true }], { length, relax: true })
+      let deepest = 0
+      for (let i = 0; i < 300; i++) {
+        g.stepOnce()
+        const p = g.strands[0].points
+        for (let k = 0; k + 3 < p.length; k += 2) for (let q = 0; q <= 8; q++) {
+          const x = p[k] + ((p[k + 2] - p[k]) * q) / 8, y = p[k + 1] + ((p[k + 3] - p[k + 1]) * q) / 8
+          if (!b.contains(x, y)) { const [cx, cy] = b.closest(x, y); deepest = Math.max(deepest, Math.hypot(cx - x, cy - y)) }
+        }
+      }
+      expect(deepest).toBeLessThan(0.11)
+    }
+  })
+
   it('never lets lines cross, where the panel\u2019s rules alone would', () => {
     // A start circle many segment lengths across buckles all at once; without the check, lines crossed by step 100.
     const disc = ellipseRing(100, 100, 95, 95, 0.01)

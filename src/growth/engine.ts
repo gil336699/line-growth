@@ -61,6 +61,9 @@ export const GAP_PUSH = 0.5 // how much of the way out of a too-close pair each 
 // Two nodes of one line count as facing each other, not as neighbours along it, only when the line between them is
 // more than this many times longer than the gap between them (a half turn's worth: π/2).
 const BEND = Math.PI / 2
+// How far the line between two nodes may stray outside the shape, in segment lengths: a little is only a straight side round
+// a curved hole. One that has strayed ten times as far started there.
+const OUTSIDE = 0.02
 const ROPE_PASSES = 3 // passes that pull held edges back to their length each step
 
 // Lines that have stopped growing: the total length they're held at, and whether Relax holds them (or the length
@@ -661,6 +664,8 @@ export class Grower {
           for (const k of nodes) { DX[k] = mx; DY[k] = my }
         })
       }
+      // Pulling a line short can take its nodes out across a bay or a hole.
+      if (!b.convex && !b.empty) for (let k = 0; k < n; k++) if (!(pinned && pinned[k]) && !b.contains(DX[k], DY[k])) [DX[k], DY[k]] = b.closest(DX[k], DY[k])
     }
     // A sliding joint goes no farther along the edge from its home than the slide limit.
     const reachLimit = p.slideLimit
@@ -676,7 +681,11 @@ export class Grower {
       const [x, y] = b.pointAt(home.ring, home.at + Math.sign(shift) * reachLimit)
       for (const k of nodes) { DX[k] = x; DY[k] = y }
     })
-    this.held = untangle(strands, X, Y, DX, DY, n, target * SPLIT_FACTOR, mates)
+    const uncross = (beside: number[] | null) => untangle(strands, X, Y, DX, DY, n, target * SPLIT_FACTOR, mates, beside)
+    this.held = uncross(null).length
+    // Holding a node back for one can bring about the other, so each is checked again beside the nodes the other held.
+    let back = keepInside(strands, X, Y, DX, DY, n, b, target * OUTSIDE, mates, null)
+    while (back.length && (back = uncross(back)).length) back = keepInside(strands, X, Y, DX, DY, n, b, target * OUTSIDE, mates, back)
     let moved = 0
     for (let k = 0; k < n; k++) { const mx = DX[k] - X[k], my = DY[k] - Y[k]; moved += mx * mx + my * my }
     this.motion = n ? Math.sqrt(moved / n) / Math.max(target, 1e-9) : 0
@@ -732,13 +741,50 @@ export function crossed(ax0: number, ay0: number, ax1: number, ay1: number, bx0:
     && orient(bx0, by0, bx1, by1, ax0, ay0) * orient(bx0, by0, bx1, by1, ax1, ay1) < 0
 }
 
+// Keeps the lines between nodes inside the shape, as the nodes are. Two nodes can sit either side of a hole's corner, or of
+// a whole hole in a thin shape, with the line between them across it (before 1.10.0). Any node whose move would take a
+// line further out stays where it was, with the ends tied to it, until no line strays more than `far`. A line that starts well
+// outside, as drawn or imported ones can, moves freely. beside: checks only the edges next to these nodes. Returns the nodes held.
+function keepInside(strands: Strand[], X: Float64Array, Y: Float64Array, NX: Float64Array, NY: Float64Array, n: number, b: Boundary, far: number, mates: Int32Array | null, beside: number[] | null): number[] {
+  const held: number[] = []
+  if (b.convex || b.empty) return held
+  // The node after and before each along its line, or -1 at an open end.
+  const next = new Int32Array(n).fill(-1), prev = new Int32Array(n).fill(-1)
+  let off = 0
+  for (const s of strands) {
+    const m = s.points.length / 2
+    for (let i = 0; i < m; i++) { const to = i < m - 1 ? off + i + 1 : s.closed && m > 2 ? off : -1; next[off + i] = to; if (to >= 0) prev[to] = off + i }
+    off += m
+  }
+  const hold = (node: number) => {
+    if (NX[node] === X[node] && NY[node] === Y[node]) return
+    NX[node] = X[node]; NY[node] = Y[node]
+    held.push(node)
+  }
+  const check = (a: number) => {
+    const c = a < 0 ? -1 : next[a]
+    if (c < 0) return
+    const now = b.strays(NX[a], NY[a], NX[c], NY[c])
+    if (now <= far) return
+    const before = b.strays(X[a], Y[a], X[c], Y[c])
+    if (now <= before || before > far * 10) return
+    for (const node of [a, c]) { hold(node); if (mates) for (let k = mates[node]; k >= 0 && k !== node; k = mates[k]) hold(k) }
+  }
+  if (beside) for (const node of beside) { check(prev[node]); check(node) }
+  else for (let a = 0; a < n; a++) check(a)
+  // Holding a node changes the edges either side of it. The list grows as more are held.
+  for (let i = 0; i < held.length; i++) { check(prev[held[i]]); check(held[i]) }
+  return held
+}
+
 // Keeps lines from crossing. Repulsion keeps lines apart, but a fast fold or a dense, stiff packing can carry
 // one edge across another between steps, which the Illustrator panel allowed. Any node whose move would make
 // two edges cross stays where it was, and the check repeats until no new crossing is left. Moves that cross
 // nothing are untouched, so ordinary growth is exactly the panel's. After the first pass only edges next to a
-// node just held back can have changed, so only those are checked again. Returns how many nodes were held back.
-// Tied ends are held back together: mates links each to the next end of its group, or is -1.
-function untangle(strands: Strand[], X: Float64Array, Y: Float64Array, NX: Float64Array, NY: Float64Array, n: number, size: number, mates: Int32Array | null = null): number {
+// node just held back can have changed, so only those are checked again. beside: checks only the edges next to these
+// nodes from the start. Returns the nodes held back. Tied ends are held back together: mates links each to the next end
+// of its group, or is -1.
+function untangle(strands: Strand[], X: Float64Array, Y: Float64Array, NX: Float64Array, NY: Float64Array, n: number, size: number, mates: Int32Array | null, beside: number[] | null): number[] {
   // next[k]: the node after k along its line, or -1 at an open end; edgeOf, prevOf: the edges that start and end at k.
   const next = new Int32Array(n)
   let off = 0
@@ -753,8 +799,13 @@ function untangle(strands: Strand[], X: Float64Array, Y: Float64Array, NX: Float
   const stamp = new Int32Array(n), seen = new Int32Array(e)
   let query = 0
   const orient = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-  let held = 0
-  let check: number[] | null = null // edges to check; null means all of them
+  const held: number[] = []
+  const nextTo = (nodes: number[]) => {
+    const touched = new Set<number>()
+    for (const node of nodes) { if (edgeOf[node] >= 0) touched.add(edgeOf[node]); if (prevOf[node] >= 0) touched.add(prevOf[node]) }
+    return [...touched]
+  }
+  let check = beside && nextTo(beside) // edges to check; null means all of them
   for (let pass = 1; pass <= 64; pass++) {
     const grid = buildEdgeGrid(NX, NY, edges, next, size)
     const back: number[] = []
@@ -796,14 +847,8 @@ function untangle(strands: Strand[], X: Float64Array, Y: Float64Array, NX: Float
       }
     }
     if (!back.length) break
-    const touched = new Set<number>()
-    for (const node of back) {
-      NX[node] = X[node]; NY[node] = Y[node]
-      if (edgeOf[node] >= 0) touched.add(edgeOf[node])
-      if (prevOf[node] >= 0) touched.add(prevOf[node])
-    }
-    check = [...touched]
-    held += back.length
+    for (const node of back) { NX[node] = X[node]; NY[node] = Y[node]; held.push(node) }
+    check = nextTo(back)
   }
   return held
 }

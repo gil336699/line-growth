@@ -1,15 +1,16 @@
 // DXF for CAD, plotters and CAM. With Smooth curves on, each line is one spline through its nodes, or, past
-// Illustrator's limit on points in a path, splines that meet end to end, and an Ellipse boundary is a true circle or
-// ellipse. That needs AutoCAD 2000's format, as the older R12 has no splines. With it off, each line is a polyline in
-// R12, the most widely readable version. The boundary and nodes go on their own layers when the view shows them. A
-// jigsaw's frame has its own layer too, and comes last, so it can be cut last.
+// Illustrator's limit on points in a path, splines that meet end to end. An Ellipse boundary is a true circle or ellipse,
+// and an imported one keeps the curves it was drawn with. That needs AutoCAD 2000's format, as the older R12 has no
+// splines. With it off, each line is a polyline in R12, the most widely readable version. The boundary and nodes go on
+// their own layers when the view shows them. A jigsaw's frame has its own layer too, and comes last, so it can be cut last.
 // DXF's y axis points up, so y is flipped.
 import type { Strand } from '../growth/engine'
-import type { Polygon } from '../growth/geometry'
+import type { Polygon, Vec } from '../growth/geometry'
 import { ellipseOf } from './design'
 import { endR2000, handles, MODEL_SPACE, startR12, startR2000, type Layer } from './dxfFile'
 import { num } from './format'
 import { frameCuts } from './frame'
+import { ON_RING, ontoFrame, ontoOutlines, outlineCurve, withJoints, type Outline } from './outline'
 import { pieceRanges, segmentCount } from './pieces'
 import type { Settings } from './settings'
 import { splineThrough, type Curve } from './spline'
@@ -19,7 +20,8 @@ export const LAYER_BOUNDARY = 'BOUNDARY'
 export const LAYER_NODES = 'NODES'
 export const LAYER_FRAME = 'FRAME'
 
-export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings): string {
+// curves: an imported boundary's outlines as drawn (design.ts, boundaryCurves).
+export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings, curves: (Outline | null)[] = []): string {
   const inches = s.units === 'in', smooth = s.smoothCurves
   const k = inches ? 1 / 25.4 : 1
   // Fusion takes a jigsaw's seam to meet its frame only when it ends almost exactly on it: with 4 decimals it found 31 to
@@ -66,7 +68,14 @@ export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings): str
 
   // An Ellipse boundary is held as a ring of short sides, which a file with curves can do without.
   const oval = smooth && s.shape === 'ellipse' ? ellipseOf(s) : null
+  const lines = !jigsaw || !smooth ? strands : oval && rings.length ? ontoFrame(strands, ontoOval(oval, rings[0].length)) : ontoOutlines(strands, rings, curves)
+  if (jigsaw && smooth && curves.length) {
+    const ends = lines.filter(t => !t.closed && t.points.length >= 4).flatMap(({ points: p }): Vec[] => [[p[0], p[1]], [p[p.length - 2], p[p.length - 1]]])
+    curves = curves.map(outline => outline && withJoints(outline, ends))
+  }
   const ring = (i: number, layer: string) => {
+    const drawn = smooth && curves[i]
+    if (drawn) { spline(outlineCurve(drawn), true, layer); return }
     if (!oval) { polyline(rings[i].flat(), true, layer); return }
     const { cx, cy, rx, ry } = oval, round = Math.abs(rx - ry) < 1e-6
     entity(round ? 'CIRCLE' : 'ELLIPSE', layer, round ? 'AcDbCircle' : 'AcDbEllipse')
@@ -77,7 +86,6 @@ export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings): str
     pair(210, 0); pair(220, 0); pair(230, 1)
     pair(40, Math.min(rx, ry) / Math.max(rx, ry)); pair(41, 0); pair(42, Math.PI * 2)
   }
-  const lines = oval && jigsaw && rings.length ? strands.map(t => ontoOval(t, oval, rings[0].length)) : strands
 
   // A jigsaw's boundary is its frame: any holes are inner cuts, so they go first, with the seams (before 1.8.0 the
   // whole frame did).
@@ -99,7 +107,7 @@ export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings): str
       polyline(piece, false, LAYER_LINES)
     }
   }
-  if (s.showNodes) for (const { points: p } of lines) for (let i = 0; i < p.length; i += 2) {
+  if (s.showNodes) for (const { points: p } of strands) for (let i = 0; i < p.length; i += 2) {
     entity('POINT', LAYER_NODES, 'AcDbPoint'); pair(10, X(p[i])); pair(20, Y(p[i + 1])); pair(30, 0)
   }
   for (const i of outlines) ring(i, LAYER_FRAME)
@@ -109,14 +117,12 @@ export function growthDxf(strands: Strand[], rings: Polygon[], s: Settings): str
   return `${out.join('\n')}\n`
 }
 
-// A jigsaw's seams end on the straight sides of its frame's ring, up to a few thousandths of a millimetre inside the
-// true curve. Such ends move out onto the curve, so CAD finds each piece closed.
-function ontoOval(strand: Strand, { cx, cy, rx, ry }: ReturnType<typeof ellipseOf>, sides: number): Strand {
-  if (strand.closed || strand.points.length < 4) return strand
-  const points = strand.points.slice(), inmost = Math.cos(Math.PI / sides) - 1e-9 // of the ring, where 1 is the curve
-  for (const i of [0, points.length - 2]) {
-    const x = points[i] - cx, y = points[i + 1] - cy, r = Math.hypot(x / rx, y / ry)
-    if (r >= inmost) { points[i] = cx + x / r; points[i + 1] = cy + y / r }
+// Where a seam's end on an Ellipse frame goes: out onto the true curve, as the ring's straight sides are up to a few
+// thousandths of a millimetre inside it.
+function ontoOval({ cx, cy, rx, ry }: ReturnType<typeof ellipseOf>, sides: number): (x: number, y: number) => Vec | null {
+  const inmost = Math.cos(Math.PI / sides) - ON_RING / Math.min(rx, ry) // of the ring, where 1 is the curve
+  return (x, y) => {
+    const r = Math.hypot((x - cx) / rx, (y - cy) / ry)
+    return r < inmost ? null : [cx + (x - cx) / r, cy + (y - cy) / r]
   }
-  return { closed: false, points }
 }

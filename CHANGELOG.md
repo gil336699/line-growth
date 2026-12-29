@@ -1,5 +1,19 @@
 # Line Growth Changelog
 
+## 1.10.0 2026-12-28
+
+- **A boundary you import keeps its own curves.** With Smooth curves on, the DXF, SVG and Laser SVG now hold it as you drew it, with sharp corners still sharp, holes too. Before, it came out as short straight sides: the pill in the tests had about 260 points in Illustrator, and now has 6. In the DXF it's one closed spline. A boundary with only straight sides is still a polyline.
+- **Import the SVG again to get this in an older project.** Projects saved before 1.10.0 hold only the short straight sides, so they open and export as before.
+- **More jigsaws come into CAD with every piece closed.** In 1.9.0, seams could stop short of a round frame, by up to 0.008 mm, or a hair short of an imported one, mostly with Edge corners fixed or before growing. Some curved past an imported frame by up to 0.03 mm. The frame's curve also has a point wherever a seam meets it now, as Fusion could miss a seam that ended part way along a curve and take two pieces for one. Over the same kinds of puzzle in ten imported frames, Fusion found the right number in 18 of 35 files from 1.9.0, and now in 46 of 49. In the other 3, growth itself pressed a seam against the frame; the Measurements panel's Narrowest part shows that.
+- **Seams stay inside thin and holed frames.** In icon-like shapes with narrow bands, sharp notches or holes, a seam could run straight across a hole or cut a corner outside the frame, by up to 1.8 mm. That happened in 60 of 320 test puzzles, and now a seam strays 0.04 mm at most. Ordinary shapes grow as before. Growing in frames with holes or notches takes up to about 16 % longer, and longer still in very thin ones.
+- **You're told when the browser can't keep your work.** With its storage full or blocked, the last session was lost without a word when the page closed, and an older one could come back. Now a message says so, the File tab keeps a note, and the browser asks before the page closes.
+- **Laser advice by program.** The File tab now has a line each for LightBurn, xTool, Glowforge, Universal, Trotec and Ponoko, checked against the makers' own help pages. Universal and Trotec cut only their own colours, so the orange frame needs changing there.
+- Warnings are easier to read in light mode: the orange text was too pale, at a contrast of about 2 to 1, and is now over 4.5 to 1.
+- A sheet in pixels now says on the File tab that its SVG has no real size, and to choose millimetres or inches for cutting.
+- Where the end of a seam slid along the frame and left a node crowded against it, the exported curve leaves that one node out.
+- With Smooth curves off, the file format is the same as before.
+- Checked in Fusion, Rhino 9 and Illustrator 2027; in Chrome, in Safari on a Mac and on a simulated iPhone and two iPads; and with 1,137 real SVG files. AutoCAD, laser software and Firefox weren't at hand to try. There are 155 tests, 21 of them new.
+
 ## 1.9.0 2026-12-28
 
 - **The DXF holds real curves.** Each line, or each seam of a jigsaw, is now one smooth spline through every node. Before, it was a polyline of short straight sides, even with Smooth curves on, which only the SVG followed. Direction and curvature both run on through every node, so a shape you extrude from it has smooth walls.

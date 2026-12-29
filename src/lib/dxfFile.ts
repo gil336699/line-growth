@@ -1,5 +1,5 @@
 // The parts of a DXF file round its drawing, in two versions of the format. R12 is the most widely readable, but has no
-// curves other than arcs. R2000 is the oldest with splines that everything since reads, and AutoCAD opens it only when
+// curves other than arcs. R2000 holds splines and is still old enough for nearly everything to read, and AutoCAD opens it only when
 // each object has a handle, an owner and its class names, and every table is there, even if empty.
 export type Layer = [name: string, colour: number] // AutoCAD colour numbers
 export type Pair = (code: number, value: string | number) => void

@@ -139,14 +139,18 @@ describe('DXF export with Smooth curves on', () => {
   })
 
   it('ends a jigsaw’s seams on the true frame, not on the ring’s straight sides', () => {
-    const frame = ellipseRing(100, 100, 95, 95), [a, b] = frame // the seam starts half way along the first side
-    const seam: Strand = { closed: false, points: Float64Array.from([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 150, 102, 100, 100]) }
-    const [line, outline] = entities(growthDxf([seam], [frame], { ...s, mode: 'jigsaw' }))
-    expect([line.type, layerOf(outline), outline.type]).toEqual(['SPLINE', LAYER_FRAME, 'CIRCLE'])
-    expect(95 - Math.hypot(seam.points[0] - 100, seam.points[1] - 100)).toBeGreaterThan(0.004)
-    const x = all(line, 10), y = all(line, 20)
-    expect(Math.abs(Math.hypot(x[0] - 100, y[0] - 100) - 95)).toBeLessThan(1e-7) // near enough for Fusion to find the pieces
-    expect([x[x.length - 1], y[y.length - 1]]).toEqual([100, 100]) // an end inside stays where it is
+    // The seam starts half way along the first side, or just inside it, as pieces are cut to 0.0001 mm. In 1.9.0 the second
+    // kind stayed where it was, up to 0.0076 mm short of the frame.
+    const frame = ellipseRing(100, 100, 95, 95), [a, b] = frame
+    for (const inside of [0, 1e-4]) {
+      const seam: Strand = { closed: false, points: Float64Array.from([(a[0] + b[0]) / 2 - inside, (a[1] + b[1]) / 2, 150, 102, 100, 100]) }
+      const [line, outline] = entities(growthDxf([seam], [frame], { ...s, mode: 'jigsaw' }))
+      expect([line.type, layerOf(outline), outline.type]).toEqual(['SPLINE', LAYER_FRAME, 'CIRCLE'])
+      expect(95 - Math.hypot(seam.points[0] - 100, seam.points[1] - 100)).toBeGreaterThan(0.004)
+      const x = all(line, 10), y = all(line, 20)
+      expect(Math.abs(Math.hypot(x[0] - 100, y[0] - 100) - 95)).toBeLessThan(1e-7) // near enough for Fusion to find the pieces
+      expect([x[x.length - 1], y[y.length - 1]]).toEqual([100, 100]) // an end inside stays where it is
+    }
   })
 
   it('keeps a seam that ends with a short segment inside its frame', () => {
@@ -156,6 +160,22 @@ describe('DXF export with Smooth curves on', () => {
     const seam: Strand = { closed: false, points: Float64Array.from(inside.flatMap(([deep, along]) => [100 + (95 - deep) * Math.cos(along / 95), 100 + (95 - deep) * Math.sin(along / 95)])) }
     const [line] = entities(growthDxf([seam], [ellipseRing(100, 100, 95, 95)], { ...s, mode: 'jigsaw' })), at = curve(line), last = all(line, 40).at(-1)!
     for (let i = 0; i <= 500; i++) { const [x, y] = at((last * i) / 500); expect(Math.hypot(x - 100, y - 100)).toBeLessThan(95 + 1e-6) }
+  })
+
+  it('leaves out a node crowded against the end of a seam, which would swing the curve out past the frame', () => {
+    // As at Maze in a star-shaped frame, where the end slid along it: 0.2 mm to the next node, almost along the frame, then
+    // 1.44 straight in. The curve through that node went 0.017 mm outside.
+    const inside: [number, number][] = [[0, 0], [0.0255, 0.203], [1.467, 0.24], [2.908, 0.3], [4.336, 0.5], [5.75, 0.7]] // depth, then along
+    const at = ([deep, along]: [number, number]) => [100 + (95 - deep) * Math.cos(along / 95), 100 + (95 - deep) * Math.sin(along / 95)]
+    const points = inside.map(at), frame = ellipseRing(100, 100, 95, 95)
+    for (const nodes of [points, [...points].reverse()]) {
+      const [line] = entities(growthDxf([{ closed: false, points: Float64Array.from(nodes.flat()) }], [frame], { ...s, mode: 'jigsaw' })), on = curve(line), last = all(line, 40).at(-1)!
+      for (let i = 0; i <= 500; i++) { const [x, y] = on((last * i) / 500); expect(Math.hypot(x - 100, y - 100)).toBeLessThan(95 + 1e-6) }
+      expect(all(line, 10)).toHaveLength(points.length - 1 + 2)
+    }
+    // A seam that ends inside, at a corner of pieces, keeps every node, and so does one of three nodes.
+    const inner = inside.map(([deep, along]) => at([deep + 20, along])), short = points.slice(0, 3)
+    for (const nodes of [inner, short]) expect(all(entities(growthDxf([{ closed: false, points: Float64Array.from(nodes.flat()) }], [frame], { ...s, mode: 'jigsaw' }))[0], 10)).toHaveLength(nodes.length + 2)
   })
 
   it('gives every object a handle of its own, and points only to objects that are there', () => {

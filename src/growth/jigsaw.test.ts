@@ -117,6 +117,27 @@ describe('jigsaw growth', { timeout: 30_000 }, () => {
     })
   }
 
+  // The nodes stayed inside but the line between two of them could cross a hole or cut across a bend, which left pieces
+  // CAD finds cut in two (before 1.10.0).
+  it('keeps every seam inside a thin shape: round its holes, not across them, and round its bends', () => {
+    const rect = (x0: number, y0: number, x1: number, y1: number): Vec[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    const bar = [rect(0, 0, 150, 9), ...Array.from({ length: 12 }, (_, i) => rect(6 + i * 12, 3, 12 + i * 12, 6.5).reverse())]
+    const zigzag = Array.from({ length: 21 }, (_, i): Vec => [i * 8, i % 2 ? 0 : 10])
+    const band = [[...zigzag, ...zigzag.map(([x, y]): Vec => [x, y + 5]).reverse()]]
+    for (const rings of [bar, band]) for (const slide of [true, false]) for (const seed of [1, 2, 3]) {
+      const b = new Boundary(rings), j = makeJigsaw(b, { count: 30, rounds: 10, seed })
+      const seams = seamsOf(j.seams, 1.1), nodes = seams.reduce((sum, s) => sum + s.points.length / 2, 0)
+      const g = new Grower(seams, 0, { ...params, seed, maxNodes: Math.round(nodes * 1.3) }, b, jigsawJoints(j, true, slide))
+      for (let i = 0; i < 300; i++) g.stepOnce()
+      let deepest = 0
+      for (const { points: p } of g.strands) for (let k = 0; k + 3 < p.length; k += 2) for (let q = 1; q < 8; q++) {
+        const x = p[k] + ((p[k + 2] - p[k]) * q) / 8, y = p[k + 1] + ((p[k + 3] - p[k + 1]) * q) / 8
+        if (!b.contains(x, y)) { const [cx, cy] = b.closest(x, y); deepest = Math.max(deepest, Math.hypot(cx - x, cy - y)) }
+      }
+      expect(deepest).toBeLessThan(0.05)
+    }
+  })
+
   it('slides the corners on the frame along it and never off it, and the pieces follow them', () => {
     const j = makeJigsaw(disc, { count: 20, rounds: 'auto', seed: 3 })
     const joints = jigsawJoints(j, true, true)

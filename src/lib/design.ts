@@ -8,15 +8,21 @@ import type { GrowthParams, Hold, Joint, Strand } from '../growth/engine'
 import { grownLength, JIGSAW_RECIPE, jigsawJoints, makeJigsaw, neighbours, pieceRings, type Jigsaw } from '../growth/jigsaw'
 import { boxOf, ellipseRing, flat, pathLength, resample, signedArea, unflat, type Box, type Polygon, type Vec } from '../growth/geometry'
 import { startPaths, type Path } from '../growth/seeds'
+import { mapOutline, outlineRing, type Outline } from './outline'
 import { LIMITS, marginMax, sanitizeSettings, scaledRange, type Settings } from './settings'
 
 export type SizedBy = 'file' | 'css' | 'illustrator'
-// An imported boundary, in millimetres on a page of the file's size. It scales with the sheet.
-export type Imported = { name: string; sized: SizedBy; width: number; height: number; rings: Polygon[] }
+// An imported boundary, in millimetres on a page of the file's size. It scales with the sheet. curves: for each ring, its
+// outline as drawn, for exports, or null where every side is straight (left out when all are, and in projects saved
+// before 1.10.0).
+export type Imported = { name: string; sized: SizedBy; width: number; height: number; rings: Polygon[]; curves?: (Outline | null)[] }
 // joints: the jigsaw's corners, where seams' ends are tied together (none for lines). hold: the length the lines
 // are held at once they've stopped growing, by Relax or the jigsaw's length limit (none while they grow).
 export type GrowthState = { strands: Strand[]; step: number; joints?: Joint[]; hold?: Hold }
 export type Design = { settings: Settings; imported: Imported | null; custom: Path[]; state: GrowthState }
+
+// How far a ring's straight sides may be off the curves they're cut from, in mm, as in readSvgDrawing.
+export const CURVE_TOLERANCE = 0.02
 
 // The last few frames' rings, most recent last. The same frame gets the same rings, so its boundary and its
 // relaxed cells are kept too: a change is planned against the frame before and after it, and Undo goes back to
@@ -39,7 +45,10 @@ export function boundaryRings(s: Settings, imported: Imported | null): Polygon[]
   let rings: Polygon[]
   if (s.shape === 'imported' && imported) {
     const kx = w / imported.width, ky = h / imported.height
-    rings = imported.rings.map(ring => ring.map(([x, y]): Vec => [x * kx, y * ky]))
+    // A sheet made larger would stretch the straight sides cut from the curves, and how far they are off with them: 0.6 mm
+    // for a 24 px icon at 200 mm. So they're cut from the curves again, at the sheet's size.
+    const curves = Math.max(kx, ky) > 1 ? boundaryCurves(s, imported) : []
+    rings = imported.rings.map((ring, i) => (curves[i] ? outlineRing(curves[i], CURVE_TOLERANCE) : ring.map(([x, y]): Vec => [x * kx, y * ky])))
   } else if (s.shape === 'ellipse') {
     const { cx, cy, rx, ry } = ellipseOf(s)
     rings = [ellipseRing(cx, cy, rx, ry, Math.max(w, h) / 40_000)]
@@ -47,6 +56,14 @@ export function boundaryRings(s: Settings, imported: Imported | null): Polygon[]
   ringCache.push({ key, imported, rings })
   if (ringCache.length > RINGS_KEPT) ringCache.shift()
   return rings
+}
+
+// An imported boundary's outlines as drawn, at the sheet's size: one for each ring, null where every side is straight, or
+// none at all when it has no curves.
+export function boundaryCurves(s: Settings, imported: Imported | null): (Outline | null)[] {
+  if (s.shape !== 'imported' || !imported?.curves) return []
+  const kx = s.width / imported.width, ky = s.height / imported.height
+  return imported.curves.map(outline => outline && mapOutline(outline, ([x, y]) => [x * kx, y * ky]))
 }
 
 export const boundaryOfDesign = (d: Pick<Design, 'settings' | 'imported'>): Boundary => boundaryOf(boundaryRings(d.settings, d.imported))

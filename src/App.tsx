@@ -9,9 +9,8 @@ import { StylePanel } from './components/StylePanel'
 import { TabPanel, Tabs } from './components/Tabs'
 import { TooltipLayer } from './components/Tooltip'
 import { Boundary, boundaryOf } from './growth/boundary'
-import type { Polygon, Vec } from './growth/geometry'
 import { lineColors, pieceColors } from './lib/colors'
-import { boundaryRings, freshDesign, jigsawOf, pieceNeighbours, pieceOutlines, startOf, type Design, type Imported } from './lib/design'
+import { boundaryCurves, boundaryRings, CURVE_TOLERANCE, freshDesign, jigsawOf, pieceNeighbours, pieceOutlines, startOf, type Design, type Imported } from './lib/design'
 import { measureJigsaw } from './lib/jigsawMeasure'
 import { growthDxf } from './lib/dxfExport'
 import { EXTENSION, parseProject, ProjectError, serializeProject } from './lib/project'
@@ -22,7 +21,7 @@ import { growthSvg, laserSvg } from './lib/svgExport'
 import { JIGSAW_RECIPE } from './growth/jigsaw'
 import { Segmented } from './components/Controls'
 import type { Piece } from './lib/render'
-import { captureDrawing, readSvgDrawing, SvgShapeError } from './lib/svgImport'
+import { captureDrawing, readSvgDrawing, scaleDrawing, SvgShapeError } from './lib/svgImport'
 import { MAX_PATH_SEGMENTS, segmentCount } from './lib/pieces'
 import { pixelSize, toUnits, trimZeros, UNIT_LABEL } from './lib/units'
 import { useGrowth, type Status } from './useGrowth'
@@ -36,7 +35,8 @@ const QUICK_START_KEY = 'line-growth:quick-start-dismissed'
 
 const storage = {
   get: (key: string) => { try { return localStorage.getItem(key) } catch { return null } },
-  set: (key: string, value: string) => { try { localStorage.setItem(key, value) } catch { /* private mode or full: skip */ } },
+  // Whether it was kept: a browser's storage can be full, or blocked.
+  set: (key: string, value: string) => { try { localStorage.setItem(key, value); return true } catch { return false } },
 }
 
 const randomSeed = () => 1 + Math.floor(Math.random() * 999_999)
@@ -157,28 +157,44 @@ export function App() {
 
   // Keep a copy of the session a moment after the last change, while nothing is growing.
   const { current, running, unsaved: unsavedNow } = growth
+  // A browser with no room for it would lose the work on a reload, and bring back an older design in its place. So that's
+  // said once here and stays on the File tab, and the browser asks before the page closes.
+  const [kept, setKept] = useState(true)
+  const saidNoRoom = useRef(false)
+  const keepSession = useCallback((unsaved: boolean) => {
+    const done = storage.set(SESSION_KEY, serializeProject(current()))
+    storage.set(SESSION_UNSAVED_KEY, unsaved ? '1' : '0')
+    setKept(done)
+    if (done) saidNoRoom.current = false
+    else if (unsaved && !saidNoRoom.current) {
+      saidNoRoom.current = true
+      setStatus({ text: 'This browser has no room to keep your work if the page closes. Save the project on the File tab.', warning: true })
+    }
+  }, [current])
   useEffect(() => {
     if (running) return
-    const timer = window.setTimeout(() => {
-      storage.set(SESSION_KEY, serializeProject(current()))
-      storage.set(SESSION_UNSAVED_KEY, unsavedNow ? '1' : '0')
-    }, 800)
+    const timer = window.setTimeout(() => keepSession(unsavedNow), 800)
     return () => window.clearTimeout(timer)
-  }, [design, running, unsavedNow, current])
+  }, [design, running, unsavedNow, keepSession])
 
   // While lines grow, keep a copy every few seconds and whenever the page is hidden or closed, so a reload or a
   // closed tab mid-run loses a few seconds of growth at most. A copy made mid-run counts as unsaved.
   useEffect(() => {
-    const keep = () => {
-      storage.set(SESSION_KEY, serializeProject(current()))
-      storage.set(SESSION_UNSAVED_KEY, unsavedNow || running ? '1' : '0')
-    }
+    const keep = () => keepSession(unsavedNow || running)
     const hidden = () => { if (document.visibilityState === 'hidden') keep() }
     window.addEventListener('pagehide', keep)
     document.addEventListener('visibilitychange', hidden)
     const timer = running ? window.setInterval(keep, 5000) : undefined
     return () => { window.removeEventListener('pagehide', keep); document.removeEventListener('visibilitychange', hidden); window.clearInterval(timer) }
-  }, [running, unsavedNow, current])
+  }, [running, unsavedNow, keepSession])
+
+  const atRisk = !kept && unsavedNow
+  useEffect(() => {
+    if (!atRisk) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [atRisk])
 
   // Asks before discarding unsaved work, in an in-app dialog (embedded browsers can block confirm()).
   const guard = useCallback((when: boolean, p: Pending) => { if (when) setPending(p); else p.run() }, [])
@@ -258,14 +274,15 @@ export function App() {
 
   const readSvg = async (file: File) => {
     try {
-      const drawing = readSvgDrawing(await file.text())
-      const k = fitPage(drawing.width, drawing.height)
-      const scaled = (points: Vec[]): Vec[] => points.map(([x, y]) => [x * k, y * k])
-      const page = { width: drawing.width * k, height: drawing.height * k }
-      const found = captureDrawing({ ...drawing, paths: drawing.paths.map(p => ({ ...p, points: scaled(p.points) })) })
-      const imported: Imported | null = found.boundary ? { name: file.name, sized: drawing.units, ...page, rings: found.boundary as Polygon[] } : null
+      const text = await file.text(), read = readSvgDrawing(text), k = fitPage(read.width, read.height)
+      // A page too small for the sheet is made larger, so its curves are cut into finer sides first.
+      const drawing = scaleDrawing(k > 1 ? readSvgDrawing(text, CURVE_TOLERANCE / k) : read, k)
+      const page = { width: drawing.width, height: drawing.height }
+      const found = captureDrawing(drawing)
+      const imported: Imported | null = found.boundary
+        ? { name: file.name, sized: drawing.units, ...page, rings: found.boundary, ...(found.curves ? { curves: found.curves } : {}) } : null
       const inside = imported ? new Boundary(imported.rings) : null
-      const capture = inside ? captureDrawing({ ...drawing, paths: drawing.paths.map(p => ({ ...p, points: scaled(p.points) })) }, (x, y) => inside.contains(x, y)) : found
+      const capture = inside ? captureDrawing(drawing, (x, y) => inside.contains(x, y)) : found
       const cur = growth.current().settings
       const settings = sanitizeSettings({
         ...cur, ...page,
@@ -336,11 +353,12 @@ export function App() {
     const d = growth.current()
     const base = baseName(s, d.imported)
     const lines = d.state.strands
+    const curves = boundaryCurves(s, d.imported)
     const own = lineColors(s, startOf(d), lines.length)
     const shapes = piecesOf(d, lines, fills, d.state.joints)
-    if (kind === 'laser') report(`${base}-laser.svg`, await saveFile(`${base}-laser.svg`, laserSvg(lines, rings, s), 'image/svg+xml', 'SVG for laser cutting'))
-    if (kind === 'svg') report(`${base}.svg`, await saveFile(`${base}.svg`, growthSvg(lines, rings, s, own, shapes), 'image/svg+xml', 'SVG drawing'))
-    if (kind === 'dxf') report(`${base}.dxf`, await saveFile(`${base}.dxf`, growthDxf(lines, rings, s), 'application/dxf', 'DXF drawing'))
+    if (kind === 'laser') report(`${base}-laser.svg`, await saveFile(`${base}-laser.svg`, laserSvg(lines, rings, s, curves), 'image/svg+xml', 'SVG for laser cutting'))
+    if (kind === 'svg') report(`${base}.svg`, await saveFile(`${base}.svg`, growthSvg(lines, rings, s, own, shapes, curves), 'image/svg+xml', 'SVG drawing'))
+    if (kind === 'dxf') report(`${base}.dxf`, await saveFile(`${base}.dxf`, growthDxf(lines, rings, s, curves), 'application/dxf', 'DXF drawing'))
     if (kind === 'png') {
       const [w, h] = pixelSize(s.width, s.height, s.dpi)
       const problem = pngProblem(w, h)
@@ -464,7 +482,7 @@ export function App() {
       </TabPanel>
       <TabPanel idBase="design" id="style" value={tab}><StylePanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="file" value={tab}>
-        <FilePanel s={s} change={change} splitInto={splitInto} unsaved={unsaved} busy={busy} openError={openError} fromFile={s.shape === 'imported' && Boolean(design.imported)}
+        <FilePanel s={s} change={change} splitInto={splitInto} unsaved={unsaved} atRisk={atRisk} busy={busy} openError={openError} fromFile={s.shape === 'imported' && Boolean(design.imported)}
           onNew={newDesign} onOpen={openProject} onSave={() => void saveProject()} onExport={kind => void exportFile(kind)} />
       </TabPanel>
       <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Choose a project file" onChange={event => {
