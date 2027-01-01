@@ -108,8 +108,8 @@ export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, onWalk,
     </Section>
 
     <Section title="Experiment">
-      <p className="hint">Follow the line with a finger or the pointer. It grows only where you walk, and rests when you do.</p>
-      <Button className="wide" unavailable={noWalk} tip="Grow the lines by walking along them, so you decide where they fold. Undo takes a whole walk back." onClick={onWalk}>Walk the line</Button>
+      <p className="hint">Grow only the part you trace. Hold the blue dot and follow the line with a finger or the pointer. It stops when you stop.</p>
+      <Button className="wide" unavailable={noWalk} tip="Trace along a line to grow it, so you decide where it folds. The other lines stay as they are. Undo takes a whole walk back." onClick={onWalk}>Walk the line</Button>
     </Section>
   </>
 })

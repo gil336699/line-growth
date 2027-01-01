@@ -19,12 +19,15 @@ function crossings(strands: Strand[]): number {
 describe('Walk the line', () => {
   it('grows the line only where it’s warm: every node outside stays where it was', () => {
     const d = fresh({ start: 'cells', cellCount: 12 }), g = growerOf(d), before = g.nodes
-    const warm = { x: 100, y: 100, radius: 20 }, out = (S: Strand[]) => S.flatMap(s => Array.from({ length: s.points.length / 2 }, (_, i) => [s.points[i * 2], s.points[i * 2 + 1]])).filter(([x, y]) => Math.hypot(x - 100, y - 100) > 20).map(String)
+    const at = nearest(g.strands, 100, 100)!, warm = { strand: at.strand, x: 100, y: 100, radius: 20 }, out = (S: Strand[]) => S.flatMap(s => Array.from({ length: s.points.length / 2 }, (_, i) => [s.points[i * 2], s.points[i * 2 + 1]])).filter(([x, y]) => Math.hypot(x - 100, y - 100) > 20).map(String)
     const was = new Set(out(g.strands))
     for (let i = 0; i < 200; i++) g.stepOnce(warm)
     expect(g.nodes).toBeGreaterThan(before + 20)
     const now = new Set(out(g.strands))
     expect([...was].every(p => now.has(p))).toBe(true)
+    // The other cells, some within reach of it, haven't changed at all.
+    const others = (S: Strand[]) => S.filter((_, i) => i !== at.strand).map(s => Array.from(s.points))
+    expect(others(g.strands)).toEqual(others(d.state.strands))
   })
   it('follows a finger along a whole walk without the line ever crossing itself or leaving the shape', () => {
     const d = fresh(), g = growerOf(d), b = boundaryOfDesign(d)
@@ -54,6 +57,19 @@ describe('Walk the line', () => {
     expect(Math.abs(at.x - 20)).toBeLessThan(0.9) // it walks in short strides
     expect(at.y).toBe(3)
   })
+  it('starts again under a finger that the folds left behind, without growing', () => {
+    const sent: Tread[] = [], far: Strand = { closed: false, points: Float64Array.from([0, 0, 5, 0, 5, 30, 8, 30, 8, 0, 100, 0]) } // a deep fold in the way
+    const w = new Walker([far], 7, t => sent.push(t))
+    w.press(3, 0)
+    w.move(13, 0)
+    expect(w.place.x).toBeLessThanOrEqual(5)
+    w.move(40, 0)
+    expect([w.place.x, w.place.y]).toEqual([40, 0])
+    // A finger off every line calls nobody.
+    w.move(60, 20)
+    expect(w.place.y).toBe(0)
+    expect(sent.reduce((n, t) => n + t.steps, 0)).toBeLessThan(60)
+  })
   it('keeps its place on a line that moved, on the same side of a fold', () => {
     const w = new Walker([hairpin], 7, () => {})
     w.press(12, 0)
@@ -82,5 +98,23 @@ describe('Walk the line', () => {
     r.handle({ kind: 'stop' })
     const last = got.at(-1)!
     expect(last.kind === 'stopped' && last.frame.step).toBe(7 + TREADS_KEPT)
+  })
+})
+
+describe('Walk the line, on a drawing that’s slow to grow', () => {
+  it('leaves out steps it has no time for, so that it stops when the finger does', async () => {
+    const d = fresh(), got: FromRunner[] = []
+    let clock = 0 // each look at the clock takes 10 ms, so a step seems to take that long
+    const r = createRunner(m => { got.push(m); if (m.kind === 'frame') setTimeout(() => r.handle({ kind: 'ack' }), 0) }, () => (clock += 10))
+    r.handle({ kind: 'load', lines: pack(d.state.strands), step: 0, params: growthParams(d.settings), rings: boundaryOfDesign(d).rings })
+    r.handle({ kind: 'walk', run: 1 })
+    const warm = warmAt(nearest(d.state.strands, 130, 100)!, d.settings.repelRadius)
+    r.handle({ kind: 'tread', warm, steps: 1 })
+    await new Promise(done => setTimeout(done, 40))
+    for (let i = 0; i < 60; i++) r.handle({ kind: 'tread', warm, steps: 1 })
+    await new Promise(done => setTimeout(done, 300))
+    r.handle({ kind: 'stop' })
+    const last = got.at(-1)!
+    expect(last.kind === 'stopped' && last.frame.step).toBeLessThan(30)
   })
 })

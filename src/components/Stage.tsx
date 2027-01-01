@@ -236,7 +236,7 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
       return
     }
     if (pointers.current.size > 2) return
-    const panning = tool === 'pan' || space.current.down || event.button === 1
+    const panning = (tool === 'pan' && !walker) || space.current.down || event.button === 1
     if (panning) {
       if (space.current.down) space.current.panned = true
       drag.current = { kind: 'pan', startX: event.clientX, startY: event.clientY, panX: view.panX, panY: view.panY }

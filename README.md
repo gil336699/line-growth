@@ -97,13 +97,13 @@ Pictures have no lines to grow. When Illustrator can't write a shape's look as S
 
 ### Walk the line (experiment)
 
-At the end of the Grow tab. Press **Walk the line**, hold the blue dot and follow the line with a finger or the pointer. The line grows only where you walk, and rests when you do. So you decide where it folds: one cell among quiet ones, one end of a line, one side of a ring. Each lap is longer than the last.
+At the end of the Grow tab. Press **Walk the line**, hold the blue dot and follow the line with a finger or the pointer. The line grows only where you walk, and stops when you stop. So you decide where it folds: one cell among quiet ones, one end of a line, one side of a ring. New folds are angular at first; **Relax** smooths them.
 
 | What | How it works |
 | --- | --- |
 | What you get | Ordinary lines, to grow on, relax, save and export. One Undo takes the whole walk back. |
-| What grows | Lines within 2.6 repel radii of the dot, most at the dot, by the same rules as Grow. Everything farther off stays exactly where it is. It takes 14 growth steps for each repel radius walked, so only distance counts, not time. If you walk faster than the lines can grow, some steps are left out. |
-| Following | The dot keeps to its line. It won't jump to the next fold, however near your finger comes. Lift and put your finger down elsewhere to start from another place or line. |
+| What grows | The line you're on, within 2.6 repel radii of the dot, most at the dot, by the same rules as Grow. The rest of it, and every other line, stay exactly where they are. It takes 14 growth steps for each repel radius walked, so only distance counts, not time. If you walk faster than the lines can grow, some steps are left out. |
+| Following | The dot goes along its line, round the folds, not across to the next one. When new folds leave it more than 1.5 repel radii behind a finger that's on a line, it starts again under the finger. Lift and put your finger down elsewhere to start from another place or line. Zoom in to follow small folds. |
 | By keyboard | ← and → walk along the line. |
 | Ending it | **Done**, Esc, Space, the browser's Back, or another tool. |
 | Where it's off | In a jigsaw, whose seams grow together so that the pieces fit. |

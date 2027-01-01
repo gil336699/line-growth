@@ -4,6 +4,7 @@ import { warmth, type Strand, type Warm } from '../growth/engine'
 
 export const STEPS_PER_REACH = 14 // growth steps for every repel radius walked, so it's distance that grows the line, not time
 export const WARM_REACH = 2.6 // how far round the walker the line is awake, in repel radii
+export const LEFT_BEHIND = 1.5 // a finger this far off, in repel radii, has left the walker behind the folds
 const LOOK_AHEAD = 1.5 // how far along the line, in repel radii, it looks for a place nearer the finger
 
 export type Place = { strand: number; edge: number; t: number; x: number; y: number; tx: number; ty: number } // tx, ty: the line's direction there
@@ -69,15 +70,19 @@ export function follow(strands: Strand[], from: Place, x: number, y: number, rea
   return { place, walked }
 }
 
-export const warmAt = (q: Place, reach: number): Warm => ({ x: q.x, y: q.y, radius: reach * WARM_REACH })
+export const warmAt = (q: Place, reach: number): Warm => ({ strand: q.strand, x: q.x, y: q.y, radius: reach * WARM_REACH })
 
-// The walker on the sheet: a soft glow over the part that's awake, and a bead on the line.
-export function drawWalker(ctx: CanvasRenderingContext2D, q: Place, reach: number, px: number, held: boolean) {
+// The walker on the sheet: a soft glow over the part that's awake, a bead on the line, and a thread to a finger that's ahead.
+export function drawWalker(ctx: CanvasRenderingContext2D, q: Place, reach: number, px: number, held: boolean, finger: { x: number; y: number } | null = null) {
   const w = warmAt(q, reach)
   const glow = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, w.radius)
   for (const at of [0, 0.25, 0.5, 0.75, 1]) glow.addColorStop(at, `rgba(0, 122, 255, ${((held ? 0.2 : 0.11) * warmth(w, q.x + at * w.radius, q.y)).toFixed(3)})`)
   ctx.fillStyle = glow
   ctx.beginPath(); ctx.arc(q.x, q.y, w.radius, 0, Math.PI * 2); ctx.fill()
+  if (finger && Math.hypot(finger.x - q.x, finger.y - q.y) > 14 * px) {
+    ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(finger.x, finger.y)
+    ctx.strokeStyle = 'rgba(0, 122, 255, .45)'; ctx.lineWidth = 1.5 * px; ctx.stroke()
+  }
   ctx.beginPath(); ctx.arc(q.x, q.y, 7 * px, 0, Math.PI * 2)
   ctx.fillStyle = '#007aff'; ctx.fill()
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * px; ctx.stroke()
@@ -89,6 +94,7 @@ export type Tread = { warm: Warm; steps: number }
 export class Walker {
   place: Place
   held = false
+  private finger: { x: number; y: number } | null = null
   walked = 0 // mm
   private owed = 0
   private seen: Strand[]
@@ -114,9 +120,18 @@ export class Walker {
     return found !== null
   }
   // A finger lands: the walker goes to the line nearest it. Only walking grows the line, so this doesn't.
-  press(x: number, y: number) { this.place = nearest(this.seen, x, y) ?? this.place; this.held = true }
-  lift() { this.held = false }
-  move(x: number, y: number) { const r = follow(this.seen, this.place, x, y, this.reach); this.go(r.place, r.walked) }
+  press(x: number, y: number) { this.place = nearest(this.seen, x, y) ?? this.place; this.held = true; this.finger = { x, y } }
+  lift() { this.held = false; this.finger = null }
+  move(x: number, y: number) {
+    this.finger = { x, y }
+    const r = follow(this.seen, this.place, x, y, this.reach)
+    this.go(r.place, r.walked)
+    // New folds can leave the walker far behind a finger that's on the line further on. It then starts again under the
+    // finger, as it would if the finger had lifted and landed there. That isn't walking, so it grows nothing.
+    if (Math.hypot(this.place.x - x, this.place.y - y) < this.reach * LEFT_BEHIND) return
+    const ahead = nearest(this.seen, x, y)
+    if (ahead && Math.hypot(ahead.x - x, ahead.y - y) < this.reach / 2) this.place = ahead
+  }
   // By keyboard: a little further along, or back.
   nudge(way: 1 | -1) {
     const by = this.reach / 6, to = along(this.seen, this.place, by * way)
@@ -133,6 +148,6 @@ export class Walker {
   }
   draw(ctx: CanvasRenderingContext2D, scale: number, ox: number, oy: number, dpr: number) {
     ctx.setTransform(scale * dpr, 0, 0, scale * dpr, ox * dpr, oy * dpr)
-    drawWalker(ctx, this.place, this.reach, 1 / scale, this.held)
+    drawWalker(ctx, this.place, this.reach, 1 / scale, this.held, this.finger)
   }
 }

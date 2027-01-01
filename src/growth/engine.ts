@@ -87,9 +87,9 @@ function mix(h: number): number {
 export const noise = (seed: number, step: number, strand: number, k: number) =>
   mix(mix(mix(mix(seed >>> 0) ^ step) ^ strand) ^ k) / 4294967296
 
-// A warm place: only lines within its radius (mm) grow and move, the most at its middle, and the rest sleep. Walk the line
-// (src/wild) steps the growth this way.
-export type Warm = { x: number; y: number; radius: number }
+// A warm place on one line: only that line, within the radius (mm), grows and moves, the most at the middle. The rest of it and
+// every other line stay where they are. Walk the line (src/wild) steps the growth this way.
+export type Warm = { strand: number; x: number; y: number; radius: number }
 // How warm a point is, 0 to 1.
 export function warmth(w: Warm, x: number, y: number): number {
   const k = 1 - ((x - w.x) ** 2 + (y - w.y) ** 2) / (w.radius * w.radius)
@@ -229,7 +229,7 @@ export function subdivide(strands: Strand[], params: GrowthParams, step: number,
   const split = params.segmentLength * SPLIT_FACTOR
   // Random splits need to know how many splits each strand really wants, to tell when the budget falls short.
   const countCap = params.randomSplits ? Infinity : budget
-  const needs = strands.map((s, i) => s.points.length >= 4 ? splitStrand(s, split, countCap, params.randomness, params.seed, step, i, true, warm) : 0)
+  const needs = strands.map((s, i) => s.points.length >= 4 && (!warm || i === warm.strand) ? splitStrand(s, split, countCap, params.randomness, params.seed, step, i, true, warm) : 0)
   const caps = shareBudget(needs, budget)
   strands.forEach((s, i) => {
     if (!caps[i]) return
@@ -503,7 +503,10 @@ export class Grower {
       off += s.points.length / 2
     })
 
-    if (warm) for (let g = 0; g < n; g++) { const k = warmth(warm, X[g], Y[g]); DX[g] *= k; DY[g] *= k }
+    if (warm) {
+      let g = 0
+      strands.forEach((s, i) => { for (const end = g + s.points.length / 2; g < end; g++) { const k = i === warm.strand ? warmth(warm, X[g], Y[g]) : 0; DX[g] *= k; DY[g] *= k } })
+    }
 
     // Lines closer than the minimum gap push apart: each node moves part of the way out of the overlap. Two nodes of
     // one line count only when the line between them is more than half a turn's worth longer than the gap between

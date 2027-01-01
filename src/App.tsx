@@ -23,7 +23,7 @@ import { Segmented } from './components/Controls'
 import type { Piece } from './lib/render'
 import { captureDrawing, readSvgDrawing, scaleDrawing, SvgShapeError } from './lib/svgImport'
 import { MAX_PATH_SEGMENTS, segmentCount } from './lib/pieces'
-import { formatLong, pixelSize, toUnits, trimZeros, UNIT_LABEL } from './lib/units'
+import { pixelSize, toUnits, trimZeros, UNIT_LABEL } from './lib/units'
 import { useBack } from './useBack'
 import { useGrowth, type Status } from './useGrowth'
 import { useMedia } from './useMedia'
@@ -209,7 +209,9 @@ export function App() {
 
   // Asks before discarding unsaved work, in an in-app dialog (embedded browsers can block confirm()).
   const guard = useCallback((when: boolean, p: Pending) => { if (when) setPending(p); else p.run() }, [])
-  const { change: changeDesign, discards, unsaved } = growth
+  const { change: changeDesign, discards } = growth
+  // Lines still growing aren't saved yet either.
+  const unsaved = growth.unsaved || growth.running
 
   // Changing the boundary shape, start shape, mode or pieces grows from the start again, so unsaved growth is
   // confirmed.
@@ -399,7 +401,10 @@ export function App() {
     try {
       const { Walker } = await import('./wild/walk')
       if (document.querySelector('[aria-modal]')) return // a dialog was opened while it loaded
+      const d = growth.current() // as it is now: it could have changed while the code loaded
+      if (d.settings.mode === 'jigsaw' || !d.state.strands.some(line => line.points.length >= 4)) return
       setStatus(null)
+      setTool('draw') // so that Erase isn't waiting when the walk ends
       await growth.walk()
       const now = growth.current()
       setWalk({ walker: new Walker(growth.live.current.strands, now.settings.repelRadius, t => growth.tread(t.warm, t.steps)), from: now.state.step })
@@ -412,7 +417,7 @@ export function App() {
   }
   const endWalk = () => {
     if (!walker) return
-    setStatus(walker.walked >= 1 ? { text: `You walked ${formatLong(walker.walked, s.units)}. Undo takes the walk back.` } : null)
+    setStatus(walker.walked >= 1 ? { text: 'Done. Relax smooths the folds. Undo takes the walk back.' } : null)
     growth.pause()
   }
   useBack(walker !== null, endWalk)
@@ -557,10 +562,11 @@ export function App() {
       <Inspector s={s} stats={stats} boundaryLength={boundary.length} boundaryPoints={boundaryPoints} jigsaw={measured} moving={moving} />
     </aside>
 
-    {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}
     {showHelp && <HelpDialog onClose={() => setShowHelp(false)} onQuickStart={() => {
       setShowHelp(false); setShowQuickStart(true)
       if (phone) window.setTimeout(() => document.querySelector('.quick-start')?.scrollIntoView({ block: 'center' }), 60) // below the sheet there
     }} />}
+    {/* Last, so that it's on top when a file is dropped with the help open. */}
+    {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}
   </main>
 }

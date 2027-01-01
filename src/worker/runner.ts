@@ -58,6 +58,7 @@ const DEADLINE_MS = 30 // a batch stops early after this, so Stop and edits are 
 const CATCH_UP_MS = 120
 // A walk faster than the lines can grow leaves steps behind, the oldest first, rather than growing on after it stops.
 export const TREADS_KEPT = 60
+const TREAD_LAG_MS = 250 // and no more than it can take in this long, so big drawings stop with the finger too
 
 export function createRunner(post: (message: FromRunner, transfer: Transferable[]) => void, now: () => number = () => performance.now()) {
   let grower: Grower | null = null
@@ -66,6 +67,7 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
   let dirty = false, inFlight = false
   // Steps per second over the last second or so of growing.
   let rateSteps = 0, rateStart = 0, rate = 0
+  let treadMs = 0 // how long a walk's step takes, lately
 
   function frame(): [Frame, Transferable[]] {
     const g = grower!
@@ -122,12 +124,15 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
     if (!current?.treads || !g) return
     current.timer = undefined
     const started = now()
+    let steps = 0
     while (current.treads.length && now() - started < BATCH_MS) {
+      steps++
       const first = current.treads[0]
       if (!g.stepOnce(first.warm)) { current.treads = []; break }
       dirty = true
       if (--first.steps <= 0) current.treads.shift()
     }
+    if (steps) treadMs = (now() - started) / steps
     if (current.treads.length) current.timer = setTimeout(guarded(tread), 0)
     flush()
   }
@@ -171,7 +176,8 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
         if (!run?.treads) return
         run.treads.push({ warm: message.warm, steps: message.steps })
         let waiting = run.treads.reduce((sum, t) => sum + t.steps, 0)
-        while (waiting > TREADS_KEPT && run.treads.length > 1) waiting -= run.treads.shift()!.steps
+        const keep = Math.max(1, Math.min(TREADS_KEPT, TREAD_LAG_MS / Math.max(treadMs, 1e-3)))
+        while (waiting > keep && run.treads.length > 1) waiting -= run.treads.shift()!.steps
         run.timer ??= setTimeout(guarded(tread), 0)
         return
       }

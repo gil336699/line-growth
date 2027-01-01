@@ -22,6 +22,7 @@ export function Modal({ role = 'dialog', labelledBy, describedBy, label, onClose
   useEffect(() => {
     const tab = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !card.current) return
+      if ([...document.querySelectorAll('[aria-modal]')].at(-1) !== card.current) return // another dialog is on top
       event.preventDefault()
       const items = [...card.current.querySelectorAll<HTMLElement>('button, [href], input:not([hidden]), select, textarea')]
       const at = items.indexOf(document.activeElement as HTMLElement)

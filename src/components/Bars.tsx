@@ -26,7 +26,7 @@ const TOOL_CAPTION: Record<Tool, Caption> = {
   erase: { mouse: 'Click a line to remove it · Esc for Draw', touch: 'Tap a line to remove it · Two fingers pan and zoom' },
   pan: { mouse: 'Drag to move the view · Scroll or pinch to zoom · Esc for Draw', touch: 'Drag to move the view · Pinch to zoom' },
 }
-const WALK_CAPTION: Caption = { mouse: 'Hold the blue dot and follow the line, or press ← → · It grows only where you walk · Esc when you’re done', touch: 'Follow the line with one finger · It grows only where you walk · Two fingers pan and zoom' }
+const WALK_CAPTION: Caption = { mouse: 'Hold the blue dot and follow the line, or press ← → · It grows only where you walk · Esc when you’re done', touch: 'Follow the line with one finger · It grows only where you walk · Zoom in with two fingers for small folds' }
 const JIGSAW_CAPTION: Caption = { mouse: 'Drag to move the view · Scroll or pinch to zoom · Space to grow', touch: 'Drag to move the view · Pinch to zoom · Tap Grow to start' }
 
 export type ViewKey = 'showBoundary' | 'showNodes'
@@ -70,7 +70,8 @@ export function RelaxingStatus({ rounds, still, settled }: { rounds: number; sti
 // The status of a walk, before its first step and after.
 export function WalkingStatus({ started, full, counts }: { started: boolean; full: boolean; counts: string }) {
   if (started) return <>{full ? 'At Max nodes: raise it to grow more' : 'Walking'} · {counts}</>
-  return <><span className="with-hover">Hold the blue dot and follow the line. It grows only where you walk.</span><span className="with-touch">Follow the line with your finger. It grows only where you walk.</span></>
+  // The caption over the sheet says this too, but upright phones have no room for it.
+  return <><span className="with-hover">Ready to walk · {counts}</span><span className="with-touch">Follow the line with your finger. It grows only where you walk.</span></>
 }
 
 export function Dock({ running, relaxing, stopping, canGrow, onGrow, onRelax, onPause, onStep, onReset, canReset, status, warning, canUndo, canRedo, onUndo, onRedo, jigsaw = false, walking = false }: {

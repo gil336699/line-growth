@@ -29,10 +29,11 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
   // Whether the run is Relax rather than Grow; the worker's params carry it.
   const [relaxing, setRelaxing] = useState(false)
   const relaxingRef = useRef(false)
-  // A walk (src/wild/walk.ts) is a run that grows only by treads. One Undo takes all of it back: the design from before it
-  // is remembered at its first step, so a walk that goes nowhere leaves nothing to undo.
+  // A walk (src/wild/walk.ts) is a run that grows only by treads. One Undo takes all of it back: the design is
+  // remembered at the first step, so a walk that goes nowhere leaves nothing to undo, and settings changed after that go back
+  // with it.
   const [walking, setWalking] = useState(false)
-  const beforeWalk = useRef<Design | null>(null)
+  const walkStage = useRef<'off' | 'ready' | 'grown'>('off')
   const paramsFor = useCallback((s: Settings) => relaxingRef.current ? { ...growthParams(s), relax: true } : growthParams(s), [])
   const runId = useRef(0)
   const waiters = useRef<(() => void)[]>([])
@@ -70,6 +71,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
       const c = client.current
       if (message.kind === 'error') {
         runningRef.current = false
+        walkStage.current = 'off'
         setRunning(false); setStopping(false); setWalking(false)
         statusRef.current({ text: `Growth stopped: ${message.message}`, warning: true })
         waiters.current.splice(0).forEach(resolve => resolve())
@@ -97,6 +99,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
       c?.ack()
       if (message.run === runId.current) {
         runningRef.current = false
+        walkStage.current = 'off'
         setRunning(false); setStopping(false); setWalking(false)
       }
       if (frame.step !== before) setUnsaved(true)
@@ -133,7 +136,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
       const cur = current()
       const plan = planChange(cur, patch, imported === undefined ? cur.imported : imported)
       const next = plan.design
-      remember(cur, key)
+      if (walkStage.current !== 'grown') remember(cur, key)
       setUnsaved(true)
       if (next.state !== cur.state || next.imported !== cur.imported || next.settings.shape !== cur.settings.shape) {
         commit(next)
@@ -180,16 +183,17 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
     relaxingRef.current = false
     setRelaxing(false)
     client.current?.params(paramsFor(committed.current.settings))
-    beforeWalk.current = current()
+    walkStage.current = 'ready'
     runningRef.current = true
     setRunning(true)
     setWalking(true)
     runId.current = client.current?.walk() ?? 0
-  }, [halt, current, paramsFor])
+  }, [halt, paramsFor])
   const tread = useCallback((warm: Warm, steps: number) => {
-    if (beforeWalk.current) { remember(beforeWalk.current, null); beforeWalk.current = null }
+    if (walkStage.current === 'off') return
+    if (walkStage.current === 'ready') { remember(current(), null); walkStage.current = 'grown' }
     client.current?.tread(warm, steps)
-  }, [remember])
+  }, [remember, current])
 
   const pause = useCallback(() => { if (runningRef.current) { setStopping(true); client.current?.stop() } }, [])
 
