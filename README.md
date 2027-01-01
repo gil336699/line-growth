@@ -95,6 +95,21 @@ Pictures have no lines to grow. When Illustrator can't write a shape's look as S
 | Finger width | The usual width of a finger and of the gap between two. Auto tune sets the forces from it: a repel radius of two finger widths and a segment length a tenth of that. |
 | Board thickness | The board you'll cut. A finger or neck narrower than the board is thick tends to snap, so the narrowest part is checked against it once the seams stop moving, ringed in red when it's too thin, with a finger width to try (the narrowest part doesn't grow quite in step with the fingers, so check again). |
 
+### Walk the line (experiment)
+
+At the end of the Grow tab. Press **Walk the line**, hold the blue dot and follow the line with a finger or the pointer. The line grows only where you walk, and rests when you do. So you decide where it folds: one cell among quiet ones, one end of a line, one side of a ring. Each lap is longer than the last.
+
+| What | How it works |
+| --- | --- |
+| What you get | Ordinary lines, to grow on, relax, save and export. One Undo takes the whole walk back. |
+| What grows | Lines within 2.6 repel radii of the dot, most at the dot, by the same rules as Grow. Everything farther off stays exactly where it is. It takes 14 growth steps for each repel radius walked, so only distance counts, not time. If you walk faster than the lines can grow, some steps are left out. |
+| Following | The dot keeps to its line. It won't jump to the next fold, however near your finger comes. Lift and put your finger down elsewhere to start from another place or line. |
+| By keyboard | ← and → walk along the line. |
+| Ending it | **Done**, Esc, Space, the browser's Back, or another tool. |
+| Where it's off | In a jigsaw, whose seams grow together so that the pieces fit. |
+
+In his *Pedagogical Sketchbook* (1925), Paul Klee begins with "[an active line on a walk, moving freely, without goal](https://www.bauhaus-bookshelf.org/bauhaus_book_2_paul_klee_pedagogical_sketchbook_pdf_download.html)". People also follow [finger labyrinths](https://www.veriditas.org/Finger-Labyrinth), whose path stays as it is. We didn't find one that grows as it's followed.
+
 ### Exports
 
 SVG, DXF and PNG hold what the view shows: the lines, plus the boundary and the nodes when those are shown (DXF leaves out the fill). The Laser SVG holds only the cuts.
@@ -144,6 +159,7 @@ Lengths that scale with the sheet (segment length, repel radius, step size) use 
 | S | Grow one step |
 | L | Relax without growing, until Stop |
 | P | Jigsaw: Auto relax the cells on or off |
+| ←, → | In Walk the line: along the line |
 | R | Reset to the start lines |
 | D, E, H | Draw, Erase and Pan tools |
 | Scroll, pinch | Zoom |
@@ -151,7 +167,7 @@ Lengths that scale with the sheet (segment length, repel radius, step size) use 
 | 1, 2 | Boundary, nodes |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘S, ⌘O | Save, open project |
-| Esc | Close a dialog (the browser's Back does too), or go back to Draw |
+| Esc | Close a dialog or end a walk (the browser's Back does too), or go back to Draw |
 | ? | Shortcuts and quick start |
 
 ## How it works
@@ -242,6 +258,8 @@ src/
   growth/              the engine: growth step, boundary, start shapes, Voronoi cells, jigsaw pieces, auto tune, geometry
   lib/                 settings, units, design rules, line colours, drawing by hand, project files, SVG import, SVG, DXF and PNG export, the DXF's splines, imported outlines
   worker/              the growth worker and its messages
+  wild/                the experiment Walk the line, loaded only when it's opened
+  useBack.ts           the browser's Back closes what's open
 docs/                  the demo GIF and pictures
 test-fixtures/         small SVGs the tests use, including Gil's pill outlines
 local/                 QA and timing scripts, not committed

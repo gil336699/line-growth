@@ -26,20 +26,21 @@ const TOOL_CAPTION: Record<Tool, Caption> = {
   erase: { mouse: 'Click a line to remove it · Esc for Draw', touch: 'Tap a line to remove it · Two fingers pan and zoom' },
   pan: { mouse: 'Drag to move the view · Scroll or pinch to zoom · Esc for Draw', touch: 'Drag to move the view · Pinch to zoom' },
 }
+const WALK_CAPTION: Caption = { mouse: 'Hold the blue dot and follow the line, or press ← → · It grows only where you walk · Esc when you’re done', touch: 'Follow the line with one finger · It grows only where you walk · Two fingers pan and zoom' }
 const JIGSAW_CAPTION: Caption = { mouse: 'Drag to move the view · Scroll or pinch to zoom · Space to grow', touch: 'Drag to move the view · Pinch to zoom · Tap Grow to start' }
 
 export type ViewKey = 'showBoundary' | 'showNodes'
 
-export function ViewBar({ tool, setTool, s, toggle, zoom, onFit, onZoom }: {
+export function ViewBar({ tool, setTool, s, toggle, zoom, onFit, onZoom, walking = false }: {
   tool: Tool; setTool: (tool: Tool) => void; s: Settings
-  toggle: (key: ViewKey) => void; zoom: number; onFit: () => void; onZoom: (factor: number) => void
+  toggle: (key: ViewKey) => void; zoom: number; onFit: () => void; onZoom: (factor: number) => void; walking?: boolean
 }) {
   const jigsaw = s.mode === 'jigsaw'
-  const caption = jigsaw ? JIGSAW_CAPTION : TOOL_CAPTION[tool]
+  const caption = walking ? WALK_CAPTION : jigsaw ? JIGSAW_CAPTION : TOOL_CAPTION[tool]
   return <div className="viewport-bars">
     <div className="viewport-bar-row">
       <div className="floating-bar glass" role="toolbar" aria-label="Tools">
-        {TOOLS.map(t => <Button key={t.id} pressed={tool === t.id} tip={t.tip} shortcut={t.key} label={t.label} onClick={() => setTool(t.id)}
+        {TOOLS.map(t => <Button key={t.id} pressed={!walking && tool === t.id} tip={t.tip} shortcut={t.key} label={t.label} onClick={() => setTool(t.id)}
           unavailable={jigsaw && t.id !== 'pan' && 'A jigsaw’s lines are its seams, tied together at the corners, so they can’t be drawn or erased. Change the pieces on the Shape tab.'}>
           <Icon name={t.icon} /><span className="compact-label">{t.label}</span></Button>)}
       </div>
@@ -66,18 +67,24 @@ export function RelaxingStatus({ rounds, still, settled }: { rounds: number; sti
   </>}</>
 }
 
-export function Dock({ running, relaxing, stopping, canGrow, onGrow, onRelax, onPause, onStep, onReset, canReset, status, warning, canUndo, canRedo, onUndo, onRedo, jigsaw = false }: {
+// The status of a walk, before its first step and after.
+export function WalkingStatus({ started, full, counts }: { started: boolean; full: boolean; counts: string }) {
+  if (started) return <>{full ? 'At Max nodes: raise it to grow more' : 'Walking'} · {counts}</>
+  return <><span className="with-hover">Hold the blue dot and follow the line. It grows only where you walk.</span><span className="with-touch">Follow the line with your finger. It grows only where you walk.</span></>
+}
+
+export function Dock({ running, relaxing, stopping, canGrow, onGrow, onRelax, onPause, onStep, onReset, canReset, status, warning, canUndo, canRedo, onUndo, onRedo, jigsaw = false, walking = false }: {
   running: boolean; relaxing: boolean; stopping: boolean; canGrow: string | false
   onGrow: () => void; onRelax: () => void; onPause: () => void; onStep: () => void; onReset: () => void; canReset: string | false
-  status: ReactNode; warning: boolean; canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; jigsaw?: boolean
+  status: ReactNode; warning: boolean; canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void; jigsaw?: boolean; walking?: boolean
 }) {
-  const busy = running && 'Pause the growth first.'
+  const busy = running && (walking ? 'Finish the walk first.' : 'Pause the growth first.')
   return <div className="dock">
     <div className="timeline glass">
       <div className="transport" role="group" aria-label="Growth">
         {running
-          ? <Button className="primary" shortcut="Space" unavailable={stopping && 'Stopping after the current step…'} tip={relaxing ? 'Stop relaxing. Press Relax to carry on, or Grow to grow.' : 'Pause the growth. Press Grow to carry on.'} onClick={onPause}>
-            <Icon name="pause" />{stopping ? 'Stopping…' : relaxing ? 'Stop' : 'Pause'}</Button>
+          ? <Button className="primary" shortcut="Space" unavailable={stopping && 'Stopping after the current step…'} tip={walking ? 'End the walk and keep what grew. Undo takes the whole walk back.' : relaxing ? 'Stop relaxing. Press Relax to carry on, or Grow to grow.' : 'Pause the growth. Press Grow to carry on.'} onClick={onPause}>
+            {!walking && <Icon name="pause" />}{walking ? 'Done' : stopping ? 'Stopping…' : relaxing ? 'Stop' : 'Pause'}</Button>
           : <Button className="primary" shortcut="Space" unavailable={canGrow} tip={jigsaw ? 'Grow the seams. They stop by themselves once they have settled, or when you pause. Settings can change while they grow.' : 'Grow the lines until you pause. Settings can change while they grow.'} onClick={onGrow}>
             <Icon name="play" />Grow</Button>}
         <Button shortcut="L" unavailable={busy || canGrow} tip="Relax without growing: the lines keep pushing apart and smoothing, but add no nodes and get no longer, so they spread out evenly. It runs until you press Stop." onClick={onRelax}>

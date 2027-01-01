@@ -2,7 +2,7 @@
 // page one frame at a time, only after the page has drawn the last one, so drawing never falls behind and a
 // slow step never freezes the page.
 import { boundaryOf } from '../growth/boundary'
-import { Grower, type GrowthParams, type Hold, type Joint, type Strand } from '../growth/engine'
+import { Grower, type GrowthParams, type Hold, type Joint, type Strand, type Warm } from '../growth/engine'
 import type { Polygon } from '../growth/geometry'
 
 export type Packed = { points: Float64Array; lengths: Int32Array; closed: Uint8Array }
@@ -17,6 +17,9 @@ export type ToRunner =
   | { kind: 'boundary'; rings: Polygon[] }
   // steps: null grows until stopped; a number runs that many steps, as Step does.
   | { kind: 'play'; run: number; steps: number | null; perBatch: number }
+  // A walk (src/wild/walk.ts): the lines grow only by treads, each some steps with the lines warm round one place.
+  | { kind: 'walk'; run: number }
+  | { kind: 'tread'; warm: Warm; steps: number }
   | { kind: 'speed'; perBatch: number }
   | { kind: 'stop' }
   | { kind: 'add'; line: Packed }
@@ -47,12 +50,14 @@ export function unpack({ points, lengths, closed }: Packed): Strand[] {
 
 const copyStrands = (strands: Strand[]): Strand[] => strands.map(s => ({ closed: s.closed, points: s.points.slice() }))
 
-type Run = { id: number; remaining: number | null; perBatch: number; timer?: ReturnType<typeof setTimeout> }
+type Run = { id: number; remaining: number | null; perBatch: number; timer?: ReturnType<typeof setTimeout>; treads?: { warm: Warm; steps: number }[] }
 const BATCH_MS = 16 // one batch per display frame at most
 const DEADLINE_MS = 30 // a batch stops early after this, so Stop and edits are never kept waiting long
 // Browsers slow a hidden page's timers, even a worker's, to a few a second. A batch then catches up on the
 // steps it missed, for up to half the time since the last batch and never more than this.
 const CATCH_UP_MS = 120
+// A walk faster than the lines can grow leaves steps behind, the oldest first, rather than growing on after it stops.
+export const TREADS_KEPT = 60
 
 export function createRunner(post: (message: FromRunner, transfer: Transferable[]) => void, now: () => number = () => performance.now()) {
   let grower: Grower | null = null
@@ -112,6 +117,21 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
     flush()
   }
 
+  function tread() {
+    const current = run, g = grower
+    if (!current?.treads || !g) return
+    current.timer = undefined
+    const started = now()
+    while (current.treads.length && now() - started < BATCH_MS) {
+      const first = current.treads[0]
+      if (!g.stepOnce(first.warm)) { current.treads = []; break }
+      dirty = true
+      if (--first.steps <= 0) current.treads.shift()
+    }
+    if (current.treads.length) current.timer = setTimeout(guarded(tread), 0)
+    flush()
+  }
+
   function fail(error: unknown) {
     if (run) clearTimeout(run.timer)
     run = null
@@ -142,6 +162,19 @@ export function createRunner(post: (message: FromRunner, transfer: Transferable[
         g.restartSettling()
         run.timer = setTimeout(guarded(batch), 0)
         return
+      case 'walk':
+        if (run) clearTimeout(run.timer)
+        run = { id: message.run, remaining: null, perBatch: 1, treads: [] }
+        rate = 0
+        return
+      case 'tread': {
+        if (!run?.treads) return
+        run.treads.push({ warm: message.warm, steps: message.steps })
+        let waiting = run.treads.reduce((sum, t) => sum + t.steps, 0)
+        while (waiting > TREADS_KEPT && run.treads.length > 1) waiting -= run.treads.shift()!.steps
+        run.timer ??= setTimeout(guarded(tread), 0)
+        return
+      }
       case 'stop': end(''); return
       case 'add': g.strands = [...g.strands, ...copyStrands(unpack(message.line))]; break
       case 'remove': g.strands = g.strands.filter((_, i) => i !== message.index); break

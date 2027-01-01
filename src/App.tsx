@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Dock, Inspector, RelaxingStatus, ViewBar, type ViewKey } from './components/Bars'
+import { Dock, Inspector, RelaxingStatus, ViewBar, WalkingStatus, type ViewKey } from './components/Bars'
 import { FilePanel, type ExportKind } from './components/FilePanel'
 import { GrowPanel } from './components/GrowPanel'
 import { ConfirmDialog, HelpDialog, QuickStart, type Pending } from './components/Help'
@@ -23,10 +23,11 @@ import { Segmented } from './components/Controls'
 import type { Piece } from './lib/render'
 import { captureDrawing, readSvgDrawing, scaleDrawing, SvgShapeError } from './lib/svgImport'
 import { MAX_PATH_SEGMENTS, segmentCount } from './lib/pieces'
-import { pixelSize, toUnits, trimZeros, UNIT_LABEL } from './lib/units'
+import { formatLong, pixelSize, toUnits, trimZeros, UNIT_LABEL } from './lib/units'
 import { useBack } from './useBack'
 import { useGrowth, type Status } from './useGrowth'
 import { useMedia } from './useMedia'
+import type { Walker } from './wild/walk'
 
 const CELL_ROUND_MS = 45 // Auto relax: a round about every third frame, slow enough to watch
 
@@ -96,6 +97,9 @@ export function App() {
   useBack(pending !== null, () => setPending(null))
   // On phones the quick start goes below the sheet: over it, it covers the bars.
   const phone = useMedia('(max-width: 599px), (max-width: 999px) and (max-height: 500px)')
+  // The experiment Walk the line (Grow tab): its code loads when a walk starts.
+  const [walk, setWalk] = useState<{ walker: Walker; from: number } | null>(null)
+  const walker = growth.walking && walk ? walk.walker : null
   const [openError, setOpenError] = useState('')
   const frameRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<StageControls | null>(null)
@@ -391,7 +395,31 @@ export function App() {
     setStatus({ text: growth.relaxing ? 'Stopped relaxing. Press Relax to carry on, or Grow to grow.' : 'Paused. Press Grow to carry on.' })
     growth.pause()
   }
-  const toggleGrow = () => { if (growth.running) pause(); else if (!noLines) grow() }
+  const startWalk = async () => {
+    try {
+      const { Walker } = await import('./wild/walk')
+      if (document.querySelector('[aria-modal]')) return // a dialog was opened while it loaded
+      setStatus(null)
+      await growth.walk()
+      const now = growth.current()
+      setWalk({ walker: new Walker(growth.live.current.strands, now.settings.repelRadius, t => growth.tread(t.warm, t.steps)), from: now.state.step })
+      // On phones and tablets the sheet is above the panel. Where it's taller than the window, Done, under it, comes first.
+      const stage = document.querySelector('.stage')
+      stage?.scrollIntoView({ block: stage.clientHeight > window.innerHeight ? 'end' : 'start' })
+    } catch {
+      setStatus({ text: 'The experiment couldn’t be loaded. Check your connection, or reload the page: your design comes back.', warning: true })
+    }
+  }
+  const endWalk = () => {
+    if (!walker) return
+    setStatus(walker.walked >= 1 ? { text: `You walked ${formatLong(walker.walked, s.units)}. Undo takes the walk back.` } : null)
+    growth.pause()
+  }
+  useBack(walker !== null, endWalk)
+  useEffect(() => { walker?.setReach(s.repelRadius) }, [walker, s.repelRadius])
+  // Another tool, or growing by itself, ends the walk.
+  const chooseTool = (next: Tool) => { endWalk(); setTool(next) }
+  const toggleGrow = () => { if (walker) endWalk(); else if (growth.running) pause(); else if (!noLines) grow() }
   const toggle = (key: ViewKey) => changeDesign({ [key]: !s[key] }, key)
   // With Auto relax on, a new layout starts from the scattered points and relaxes again, to be watched.
   // In a jigsaw a new seed cuts new pieces, so grown seams are confirmed first, as any other new layout is.
@@ -408,6 +436,11 @@ export function App() {
     setStatus(null)
     change({ autoRelax: true, ...(design.state.step > 0 ? { relaxRounds: Math.min(LIMITS.relaxRounds[1], s.relaxRounds + 1) } : {}) }, 'autoRelax')
   }
+  // The same function on every render, so the Grow panel doesn't draw again with each frame.
+  const walkRef = useRef(startWalk)
+  useEffect(() => { walkRef.current = startWalk })
+  const onWalk = useCallback(() => void walkRef.current(), [])
+  const noWalk = jigsaw ? 'A jigsaw’s seams grow together, so that the pieces fit. Switch to Lines to walk one.' : walker ? 'You’re walking it now. Press Done, under the sheet, to end the walk.' : noLines
   const closeQuickStart = () => { setShowQuickStart(false); storage.set(QUICK_START_KEY, '1') }
 
   // Keyboard shortcuts, ignored while typing. Re-registered each render so handlers see current state.
@@ -417,7 +450,7 @@ export function App() {
       const typing = Boolean(target?.closest('input, select, textarea'))
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
-      if (event.key === 'Escape') { if (pending || showHelp) { setShowHelp(false); setPending(null) } else if (!typing) setTool('draw'); return }
+      if (event.key === 'Escape') { if (pending || showHelp) { setShowHelp(false); setPending(null) } else if (walker) endWalk(); else if (!typing) setTool('draw'); return }
       if (pending || showHelp) return
       if (mod && key === 's') { event.preventDefault(); void saveProject(); return }
       if (mod && key === 'o') { event.preventDefault(); openProject(); return }
@@ -425,13 +458,15 @@ export function App() {
       if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) redoHolding(); else undoHolding(); return }
       if (mod && key === 'y') { event.preventDefault(); redoHolding(); return }
       if (mod || event.altKey) return
+      // Along the line, but not from a control that uses the arrow keys itself.
+      if (walker && (key === 'arrowright' || key === 'arrowleft') && !target?.closest('[role=tab]')) { event.preventDefault(); stageRef.current?.nudge(key === 'arrowright' ? 1 : -1); return }
       if (key === 's') { if (!growth.running && !noLines) growth.step() }
       else if (key === 'l') { if (!growth.running && !noLines) { setStatus(null); growth.relax() } }
       else if (key === 'p') { if (jigsaw && !growth.running) toggleAutoRelax() }
       else if (key === 'r') { if (!resetBlocked) reset() }
-      else if (key === 'd') setTool('draw')
-      else if (key === 'e') setTool('erase')
-      else if (key === 'h') setTool('pan')
+      else if (key === 'd') chooseTool('draw')
+      else if (key === 'e') chooseTool('erase')
+      else if (key === 'h') chooseTool('pan')
       else if (key === '1') { if (!jigsaw) toggle('showBoundary') }
       else if (key === '2') toggle('showNodes')
       else if (key === 'f' || key === '0') stageRef.current?.fit()
@@ -450,7 +485,7 @@ export function App() {
   // The advice names the repel radius only when it is the likely cause. Otherwise the lines are packed closer
   // than the forces suit, as in a detailed imported drawing: in Gil's Voronoi export, lowering Repulsion made it
   // worse, and a finer scale with more nodes fixed it.
-  const strained = growth.running && stats.held > Math.max(40, stats.nodes * 0.02)
+  const strained = growth.running && !walker && stats.held > Math.max(40, stats.nodes * 0.02)
     && (jigsaw
       ? 'Seams are packed too tightly to move freely. Lower Growth, or make the fingers narrower.'
       : ratio > 5
@@ -458,13 +493,13 @@ export function App() {
       : s.autoTune
         ? 'Lines are packed too tightly to move freely. Raise Max nodes: Auto tune then makes the lines finer, with room to move.'
         : 'Lines are packed too tightly to move freely. Make the segment length, repel radius and step size smaller together, and raise Max nodes.')
-  const statusText = status?.text ?? (strained || (cellsRelaxing ? <RelaxingStatus rounds={cut?.rounds ?? s.relaxRounds} still={cellsStill} settled={cut?.settled ?? false} /> : growth.stopping ? 'Stopping after the current step…'
+  const statusText = status?.text ?? (walk && walker ? <WalkingStatus started={stats.step > walk.from} full={stats.settling} counts={counts} /> : strained || (cellsRelaxing ? <RelaxingStatus rounds={cut?.rounds ?? s.relaxRounds} still={cellsStill} settled={cut?.settled ?? false} /> : growth.stopping ? 'Stopping after the current step…'
     : growth.running ? `${growth.relaxing ? 'Relaxing without growing, until you press Stop' : stats.settling ? (jigsaw ? 'Relaxing the seams' : 'Settling at max nodes') : stats.filled ? (s.autoTune ? 'Filled the shape; raise Max nodes for finer lines' : 'Filled at this segment length, settling') : 'Growing'} · ${counts}` : counts))
 
   return <main className="studio">
     <TooltipLayer />
     <div className="stage">
-      <Stage strands={strands} colors={colors} pieces={pieces} mark={measured && !moving && tooThin(measured, s.boardThickness) ? measured.at : null} rings={rings} boundary={boundary} settings={s} tool={activeTool} frameRef={frameRef} controlRef={stageRef}
+      <Stage strands={strands} colors={colors} pieces={pieces} mark={measured && !moving && tooThin(measured, s.boardThickness) ? measured.at : null} rings={rings} boundary={boundary} settings={s} tool={activeTool} walker={walker} frameRef={frameRef} controlRef={stageRef}
         onDraw={path => { growth.draw(path); setStatus(null) }} onErase={index => { growth.erase(index); setStatus({ text: 'Removed a line. Undo brings it back.' }) }}
         onZoom={setZoom} onNotice={text => setStatus({ text })} onSpaceTap={() => { if (!pending && !showHelp) toggleGrow() }} />
     </div>
@@ -482,7 +517,7 @@ export function App() {
         { id: 'style', label: 'Style', title: 'Line width, colours, and whether the boundary and nodes show.' },
         { id: 'file', label: 'File', title: 'Save or open a project, and export SVG, DXF or PNG.', badge: unsaved ? 'unsaved changes' : undefined },
       ]} />
-      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} narrowest={measured?.narrowest ?? null} over={measured !== null && !measured.at} moving={moving} /></TabPanel>
+      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} onWalk={onWalk} noWalk={noWalk} narrowest={measured?.narrowest ?? null} over={measured !== null && !measured.at} moving={moving} /></TabPanel>
       <TabPanel idBase="design" id="shape" value={tab}>
         <ShapePanel s={s} imported={design.imported} customCount={design.custom.length} change={change} onImport={importSvg}
           seams={cut?.seams.length ?? 0} pieces={cut?.pieces.length ?? 0} rounds={cut?.rounds ?? 0} settled={cut?.settled ?? false} still={cut?.still ?? false} relaxing={cellsRelaxing} autoRelax={s.autoRelax && !relaxHeld}
@@ -506,12 +541,12 @@ export function App() {
     </aside>
 
     <div className="center">
-      <ViewBar tool={activeTool} setTool={setTool} s={s} toggle={toggle} zoom={zoom} onFit={() => stageRef.current?.fit()} onZoom={f => stageRef.current?.zoomBy(f)} />
+      <ViewBar walking={walker !== null} tool={activeTool} setTool={chooseTool} s={s} toggle={toggle} zoom={zoom} onFit={() => stageRef.current?.fit()} onZoom={f => stageRef.current?.zoomBy(f)} />
       <div className="sheet-frame" ref={frameRef}>
         {showQuickStart && !phone && <QuickStart onClose={closeQuickStart} />}
       </div>
-      <Dock jigsaw={jigsaw} running={growth.running} relaxing={growth.relaxing} stopping={growth.stopping} canGrow={noLines}
-        onGrow={grow} onRelax={() => { setStatus(null); growth.relax() }} onPause={pause} onStep={() => { setStatus(null); growth.step() }} onReset={reset} canReset={resetBlocked}
+      <Dock jigsaw={jigsaw} walking={walker !== null} running={growth.running} relaxing={growth.relaxing} stopping={growth.stopping} canGrow={noLines}
+        onGrow={grow} onRelax={() => { setStatus(null); growth.relax() }} onPause={walker ? endWalk : pause} onStep={() => { setStatus(null); growth.step() }} onReset={reset} canReset={resetBlocked}
         status={statusText} warning={Boolean(status ? status.warning : strained)}
         canUndo={growth.canUndo} canRedo={growth.canRedo} onUndo={() => undoHolding()} onRedo={() => redoHolding()} />
     </div>

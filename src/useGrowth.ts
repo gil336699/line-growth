@@ -2,6 +2,7 @@
 // growth worker. The worker owns the lines while they grow; the page keeps a mirror of its latest frame for
 // drawing, and commits it to the design when growth stops.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Warm } from './growth/engine'
 import type { Path } from './growth/seeds'
 import { addLine, boundaryRings, growthChanged, growthParams, lineLength, segmentTotal, nodeCount, planChange, removeLine, resetState, type Design, type GrowthState, type Imported } from './lib/design'
 import { emptyHistory, record, redo as redoStep, undo as undoStep, type History } from './lib/history'
@@ -28,6 +29,10 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
   // Whether the run is Relax rather than Grow; the worker's params carry it.
   const [relaxing, setRelaxing] = useState(false)
   const relaxingRef = useRef(false)
+  // A walk (src/wild/walk.ts) is a run that grows only by treads. One Undo takes all of it back: the design from before it
+  // is remembered at its first step, so a walk that goes nowhere leaves nothing to undo.
+  const [walking, setWalking] = useState(false)
+  const beforeWalk = useRef<Design | null>(null)
   const paramsFor = useCallback((s: Settings) => relaxingRef.current ? { ...growthParams(s), relax: true } : growthParams(s), [])
   const runId = useRef(0)
   const waiters = useRef<(() => void)[]>([])
@@ -65,7 +70,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
       const c = client.current
       if (message.kind === 'error') {
         runningRef.current = false
-        setRunning(false); setStopping(false)
+        setRunning(false); setStopping(false); setWalking(false)
         statusRef.current({ text: `Growth stopped: ${message.message}`, warning: true })
         waiters.current.splice(0).forEach(resolve => resolve())
         return
@@ -92,7 +97,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
       c?.ack()
       if (message.run === runId.current) {
         runningRef.current = false
-        setRunning(false); setStopping(false)
+        setRunning(false); setStopping(false); setWalking(false)
       }
       if (frame.step !== before) setUnsaved(true)
       if (message.reason) statusRef.current({ text: message.reason, warning: true })
@@ -169,6 +174,23 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
   const relax = useCallback(() => start(null, true), [start])
   const step = useCallback(() => start(1, false), [start])
 
+  const walk = useCallback(async () => {
+    await halt()
+    if (runningRef.current) return
+    relaxingRef.current = false
+    setRelaxing(false)
+    client.current?.params(paramsFor(committed.current.settings))
+    beforeWalk.current = current()
+    runningRef.current = true
+    setRunning(true)
+    setWalking(true)
+    runId.current = client.current?.walk() ?? 0
+  }, [halt, current, paramsFor])
+  const tread = useCallback((warm: Warm, steps: number) => {
+    if (beforeWalk.current) { remember(beforeWalk.current, null); beforeWalk.current = null }
+    client.current?.tread(warm, steps)
+  }, [remember])
+
   const pause = useCallback(() => { if (runningRef.current) { setStopping(true); client.current?.stop() } }, [])
 
   const reset = useCallback(async () => {
@@ -227,7 +249,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
 
   return {
     design, stats, live, running, stopping, unsaved, canUndo, canRedo,
-    current, change, discards, play, relax, relaxing, step, pause, reset, undo, redo, draw, erase, replace, markSaved,
+    current, change, discards, play, relax, relaxing, step, walk, tread, walking, pause, reset, undo, redo, draw, erase, replace, markSaved,
   }
 }
 

@@ -6,9 +6,10 @@ import { clearance, type Path } from '../growth/seeds'
 import { crossesLines, crossesStroke, distanceToLines } from '../lib/drawing'
 import { drawGrowth, type Piece } from '../lib/render'
 import type { Settings } from '../lib/settings'
+import type { Walker } from '../wild/walk'
 
 export type Tool = 'draw' | 'erase' | 'pan'
-export type StageControls = { fit: () => void; zoomBy: (factor: number) => void }
+export type StageControls = { fit: () => void; zoomBy: (factor: number) => void; nudge: (way: 1 | -1) => void }
 
 type View = { zoom: number; panX: number; panY: number }
 type Drag =
@@ -17,6 +18,7 @@ type Drag =
   | { kind: 'draw'; points: Vec[]; travel: number; lastX: number; lastY: number; blocked: boolean }
   // A finger with the Erase tool: where it landed. The line there goes when it lifts.
   | { kind: 'erase'; x: number; y: number }
+  | { kind: 'walk' }
   | { kind: 'pinch'; distance: number; view: View; worldX: number; worldY: number }
 
 const ZOOM_MIN = 0.25, ZOOM_MAX = 60
@@ -44,7 +46,7 @@ function nearestLine(strands: Strand[], x: number, y: number, reach: number): nu
 // The sheet preview. It fills the window behind the panels and fits the sheet into the free area between
 // them (the frame). Drag to draw a line, click a line to erase it with the Erase tool, Space-drag or the Pan
 // tool to pan, wheel or pinch to zoom. A tap of Space grows or pauses.
-export function Stage({ strands, colors, pieces, mark, rings, boundary, settings, tool, frameRef, controlRef, onDraw, onErase, onZoom, onNotice, onSpaceTap }: {
+export function Stage({ strands, colors, pieces, mark, rings, boundary, settings, tool, walker, frameRef, controlRef, onDraw, onErase, onZoom, onNotice, onSpaceTap }: {
   strands: Strand[]
   colors: string[] | null
   pieces: Piece[] | null
@@ -53,6 +55,7 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
   boundary: Boundary
   settings: Settings
   tool: Tool
+  walker: Walker | null
   frameRef: RefObject<HTMLDivElement | null>
   controlRef: RefObject<StageControls | null>
   onDraw: (path: Path) => void
@@ -73,7 +76,10 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
   const space = useRef({ down: false, panned: false })
   const live = useRef(strands)
   useEffect(() => { live.current = strands }, [strands])
-  const toolCursor = tool === 'pan' ? 'grab' : tool === 'erase' ? 'default' : 'crosshair'
+  // The walker moves between frames of growth, so a move draws the sheet again.
+  const [walked, setWalked] = useState(0)
+  useEffect(() => { if (walker) canvas.current?.focus({ preventScroll: true }) }, [walker])
+  const toolCursor = walker ? 'grab' : tool === 'pan' ? 'grab' : tool === 'erase' ? 'default' : 'crosshair'
 
   // Track the window and the free frame between panels.
   useLayoutEffect(() => {
@@ -115,9 +121,10 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
     drawGrowth(ctx, strands, rings, settings, { scale, ox, oy, dpr, preview: true, hover, draft, colors, pieces, mark })
+    if (walker && walker.settle(strands)) walker.draw(ctx, scale, ox, oy, dpr)
     // Read-only view state for QA scripts in development builds.
     if (import.meta.env.DEV) (window as unknown as { __stage: unknown }).__stage = { scale, ox, oy, rect: box.current?.getBoundingClientRect() }
-  }, [strands, colors, pieces, mark, rings, settings, scale, ox, oy, size, hover, draft])
+  }, [strands, colors, pieces, mark, rings, settings, scale, ox, oy, size, hover, draft, walker, walked])
 
   const toWorld = useCallback((clientX: number, clientY: number) => {
     const r = box.current!.getBoundingClientRect()
@@ -138,8 +145,8 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
   }, [fitScale, centerX, centerY, originX, originY])
 
   useEffect(() => {
-    controlRef.current = { fit: () => setView({ zoom: 1, panX: 0, panY: 0 }), zoomBy: factor => zoomAround(factor) }
-  }, [controlRef, zoomAround])
+    controlRef.current = { fit: () => setView({ zoom: 1, panX: 0, panY: 0 }), zoomBy: factor => zoomAround(factor), nudge: way => { walker?.nudge(way); setWalked(n => n + 1) } }
+  }, [controlRef, zoomAround, walker])
 
   useEffect(() => {
     const el = canvas.current
@@ -223,6 +230,7 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
       // Two fingers: pinch to zoom and drag to pan. A stroke or an erase that one finger started is dropped.
       const [a, b] = [...pointers.current.values()]
       const [wx, wy] = toWorld((a.x + b.x) / 2, (a.y + b.y) / 2)
+      walker?.lift()
       drag.current = { kind: 'pinch', distance: Math.hypot(a.x - b.x, a.y - b.y), view, worldX: wx, worldY: wy }
       setDraft(null)
       return
@@ -237,6 +245,12 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
     }
     if (event.button !== 0) return
     const [x, y] = toWorld(event.clientX, event.clientY)
+    if (walker) {
+      drag.current = { kind: 'walk' }
+      walker.press(x, y)
+      setWalked(n => n + 1)
+      return
+    }
     if (tool === 'erase') {
       // The first finger down may be the start of a pinch, so a finger waits until it lifts.
       if (event.pointerType === 'touch') drag.current = { kind: 'erase', x, y }
@@ -263,6 +277,8 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
     }
     if (d?.kind === 'pan') { setView(v => ({ ...v, panX: d.panX + event.clientX - d.startX, panY: d.panY + event.clientY - d.startY })); return }
     const [x, y] = toWorld(event.clientX, event.clientY)
+    if (d?.kind === 'walk') { walker?.move(x, y); setWalked(n => n + 1); return }
+    if (walker) return
     if (d?.kind === 'draw') {
       const step = Math.hypot(x - d.lastX, y - d.lastY)
       if (d.blocked || step < 1.5 / scale) return
@@ -293,6 +309,7 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
     }
     if (pointers.current.size === 0) {
       drag.current = null
+      if (walker) { walker.lift(); setWalked(n => n + 1) }
       setDraft(null)
       setCursor(space.current.down ? 'grab' : toolCursor)
       if (event.type !== 'pointerup') return
@@ -302,7 +319,7 @@ export function Stage({ strands, colors, pieces, mark, rings, boundary, settings
   }
 
   return <div ref={box} className="stage-canvas">
-    <canvas ref={canvas} style={{ cursor }} aria-label="Sheet preview. Drag to draw a line to grow; with the Erase tool, click a line to remove it."
+    <canvas ref={canvas} style={{ cursor }} tabIndex={walker ? 0 : undefined} aria-label={walker ? 'Walking the line. Press the left and right arrow keys to follow it; it grows only where you walk. Escape when you’re done.' : 'Sheet preview. Drag to draw a line to grow; with the Erase tool, click a line to remove it.'}
       role="img" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onPointerLeave={() => { if (!drag.current) setHover(null) }} onContextMenu={event => event.preventDefault()} />
   </div>

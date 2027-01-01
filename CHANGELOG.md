@@ -1,5 +1,24 @@
 # Line Growth Changelog
 
+## 1.11.0 2026-12-31
+
+**An experiment: Walk the line**
+
+- **Grow a line by following it.** Press **Walk the line** at the end of the Grow tab, hold the blue dot, and follow the line with a finger, the pointer or the ← and → keys. It grows only where you walk, and rests when you do, so you decide where it folds. What you get is an ordinary line, to grow on, save and export. One Undo takes the whole walk back.
+
+**Fixed**
+
+- **Slide up to works on seams that have started growing.** In a jigsaw, a new value did nothing until another setting changed or the seams were loaded again.
+- **No false warning about thin parts.** With narrow fingers and a thicker board, a puzzle could be called too thin to cut at a width that was only as far as the app had looked. It now looks as far as the board is thick, up to ten fingers, and says "over" when nothing that close was found.
+- **Back closes a dialog.** The browser's Back button left the page.
+- **Phones.** The quick start covered up to seven buttons on smaller phones. It's now below the sheet. On large phones held sideways the sheet was tiny, and now has the full width. Buttons, fields and sliders are 44 px tall on touch screens, up from 22 to 40.
+- **Tab stays inside dialogs in Safari**, and Esc in a dialog no longer changes the tool as well.
+- **No empty files.** With no lines and the boundary hidden, SVG, DXF and PNG are off and say why.
+- **Average segment is right for closed lines.** It read high: 3.72 mm for 3.57 at the default start.
+- The advice to keep the repel radius under about 5 segment lengths came up from 4. It now comes up over 5.
+- Tips that weren't right: a new seed starts Circles and Cells again; in a jigsaw, Grow stops by itself, an imported drawing's other paths aren't used, and a new width cuts new pieces; the PNG limits are this app's own, not every browser's. The Viridis credit now names Eric Firing too.
+- Checked in Chrome and in WebKit, the engine Safari uses, by mouse, touch and keyboard. Grow gives the same lines as before, to the last bit, in 14 designs. There are 166 tests, 11 of them new.
+
 ## 1.10.0 2026-12-28
 
 - **A boundary you import keeps its own curves.** With Smooth curves on, the DXF, SVG and Laser SVG now hold it as you drew it, with sharp corners still sharp, holes too. Before, it came out as short straight sides: the pill in the tests had about 260 points in Illustrator, and now has 6. In the DXF it's one closed spline. A boundary with only straight sides is still a polyline.

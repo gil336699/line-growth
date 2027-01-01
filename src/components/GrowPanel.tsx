@@ -57,7 +57,7 @@ function Fingers({ s, change, narrowest, over, moving }: { s: Settings; change: 
 }
 
 // Memoised: the panel only re-renders when its own props change, not on every growth frame.
-export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowest = null, over = false, moving = false }: { s: Settings; change: Change; onShuffle: () => void; narrowest?: number | null; over?: boolean; moving?: boolean }) {
+export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, onWalk, noWalk = false, narrowest = null, over = false, moving = false }: { s: Settings; change: Change; onShuffle: () => void; onWalk: () => void; noWalk?: string | false; narrowest?: number | null; over?: boolean; moving?: boolean }) {
   const jigsaw = s.mode === 'jigsaw'
   return <>
     {jigsaw && <Fingers s={s} change={change} narrowest={narrowest} over={over} moving={moving} />}
@@ -105,6 +105,11 @@ export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowe
         <Button className="icon-button" label="Shuffle seed" tip={s.mode === 'jigsaw' ? 'Pick a new random seed: it scatters new cells, so the pieces are cut again and the seams start over.' : seedPlacesStart(s) ? `Pick a new random seed: it places new ${s.start}, so the lines start again.` : 'Pick a new random seed. Lines already grown stay; new growth follows the new seed.'} onClick={onShuffle}><Icon name="dice" /></Button>
       </div>
       <p className="hint">Repulsion spreads the lines, attraction and alignment keep them smooth, and long edges split into new nodes until Max nodes. Try one change at a time while it grows.</p>
+    </Section>
+
+    <Section title="Experiment">
+      <p className="hint">Follow the line with a finger or the pointer. It grows only where you walk, and rests when you do.</p>
+      <Button className="wide" unavailable={noWalk} tip="Grow the lines by walking along them, so you decide where they fold. Undo takes a whole walk back." onClick={onWalk}>Walk the line</Button>
     </Section>
   </>
 })

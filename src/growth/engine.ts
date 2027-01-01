@@ -87,6 +87,15 @@ function mix(h: number): number {
 export const noise = (seed: number, step: number, strand: number, k: number) =>
   mix(mix(mix(mix(seed >>> 0) ^ step) ^ strand) ^ k) / 4294967296
 
+// A warm place: only lines within its radius (mm) grow and move, the most at its middle, and the rest sleep. Walk the line
+// (src/wild) steps the growth this way.
+export type Warm = { x: number; y: number; radius: number }
+// How warm a point is, 0 to 1.
+export function warmth(w: Warm, x: number, y: number): number {
+  const k = 1 - ((x - w.x) ** 2 + (y - w.y) ** 2) / (w.radius * w.radius)
+  return k > 0 ? k * k : 0
+}
+
 // Nodes binned into square cells at least as wide as the search radius, so a node's neighbours are in the 3 × 3
 // cells round it. The cell size grows when needed so there are never many more cells than nodes.
 type Grid = { x0: number; y0: number; inv: number; cols: number; rows: number; start: Int32Array; items: Int32Array }
@@ -147,9 +156,9 @@ export function shareBudget(needs: number[], budget: number): number[] {
 // nudge of up to randomness × a quarter of its edge, applied as part of this step's move, so the crossing check
 // sees it. Returns the new points and nudges, or null when nothing changes; with countOnly, just the count.
 type Split = { points: Float64Array; nudges: Float64Array | null }
-function splitStrand(strand: Strand, split: number, cap: number, randomness: number, seed: number, step: number, index: number, countOnly: true): number
-function splitStrand(strand: Strand, split: number, cap: number, randomness: number, seed: number, step: number, index: number, countOnly: false): Split | null
-function splitStrand(strand: Strand, split: number, cap: number, randomness: number, seed: number, step: number, index: number, countOnly: boolean): number | Split | null {
+function splitStrand(strand: Strand, split: number, cap: number, randomness: number, seed: number, step: number, index: number, countOnly: true, warm?: Warm | null): number
+function splitStrand(strand: Strand, split: number, cap: number, randomness: number, seed: number, step: number, index: number, countOnly: false, warm?: Warm | null): Split | null
+function splitStrand(strand: Strand, split: number, cap: number, randomness: number, seed: number, step: number, index: number, countOnly: boolean, warm: Warm | null = null): number | Split | null {
   const p = strand.points, n = p.length / 2
   const edges = strand.closed ? n : n - 1
   const out: number[] = [], nudges: number[] = []
@@ -172,6 +181,7 @@ function splitStrand(strand: Strand, split: number, cap: number, randomness: num
     if (!countOnly) { out.push(p[i * 2], p[i * 2 + 1]); nudges.push(0, 0) }
     if (i < edges) {
       const j = (i + 1) % n
+      if (warm && warmth(warm, (p[i * 2] + p[j * 2]) / 2, (p[i * 2 + 1] + p[j * 2 + 1]) / 2) <= 0) continue
       visit(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1])
     }
   }
@@ -211,7 +221,7 @@ function splitRandom(strand: Strand, split: number, cap: number, randomness: num
 }
 
 // Splits long edges on every strand. Returns each strand's nudges for this step (null when it has none).
-export function subdivide(strands: Strand[], params: GrowthParams, step: number): (Float64Array | null)[] {
+export function subdivide(strands: Strand[], params: GrowthParams, step: number, warm: Warm | null = null): (Float64Array | null)[] {
   const nudges: (Float64Array | null)[] = strands.map(() => null)
   const total = strands.reduce((sum, s) => sum + s.points.length / 2, 0)
   const budget = Math.floor(params.maxNodes) - total
@@ -219,13 +229,13 @@ export function subdivide(strands: Strand[], params: GrowthParams, step: number)
   const split = params.segmentLength * SPLIT_FACTOR
   // Random splits need to know how many splits each strand really wants, to tell when the budget falls short.
   const countCap = params.randomSplits ? Infinity : budget
-  const needs = strands.map((s, i) => s.points.length >= 4 ? splitStrand(s, split, countCap, params.randomness, params.seed, step, i, true) : 0)
+  const needs = strands.map((s, i) => s.points.length >= 4 ? splitStrand(s, split, countCap, params.randomness, params.seed, step, i, true, warm) : 0)
   const caps = shareBudget(needs, budget)
   strands.forEach((s, i) => {
     if (!caps[i]) return
     const next = params.randomSplits && caps[i] < needs[i]
       ? splitRandom(s, split, caps[i], params.randomness, params.seed, step, i)
-      : splitStrand(s, split, caps[i], params.randomness, params.seed, step, i, false)
+      : splitStrand(s, split, caps[i], params.randomness, params.seed, step, i, false, warm)
     if (next) { s.points = next.points; nudges[i] = next.nudges }
   })
   return nudges
@@ -298,8 +308,8 @@ export class Grower {
     return this.repellers
   }
 
-  // One growth step. Returns false, and doesn't count a step, when there's nothing to grow.
-  stepOnce(): boolean {
+  // One growth step. Returns false, and doesn't count a step, when there's nothing to grow. warm: grow only there.
+  stepOnce(warm: Warm | null = null): boolean {
     const total = this.nodes
     if (total < 2) return false
     const p = this.params
@@ -335,7 +345,7 @@ export class Grower {
     }
     // Held edges act as ropes: they pull when longer than the held length and never push.
     const att = p.attraction, rope = this.frozen
-    const nudges = this.frozen ? this.strands.map(() => null) : subdivide(this.strands, p, this.step)
+    const nudges = this.frozen ? this.strands.map(() => null) : subdivide(this.strands, p, this.step, warm)
     const strands = this.strands
     const n = nodeCount(strands)
     if (n > total) this.lastAdded = this.step
@@ -492,6 +502,8 @@ export class Grower {
       if (u) for (let k = 0; k < u.length; k += 2) { DX[off + k / 2] += u[k]; DY[off + k / 2] += u[k + 1] }
       off += s.points.length / 2
     })
+
+    if (warm) for (let g = 0; g < n; g++) { const k = warmth(warm, X[g], Y[g]); DX[g] *= k; DY[g] *= k }
 
     // Lines closer than the minimum gap push apart: each node moves part of the way out of the overlap. Two nodes of
     // one line count only when the line between them is more than half a turn's worth longer than the gap between

@@ -16,7 +16,7 @@ function stage(tool: Tool) {
   const parts: Parts[] = []
   const Probe = () => {
     parts.push(Stage({
-      strands: [middle], colors: null, pieces: null, mark: null, rings: [], boundary: boundaryOf([]), settings: DEFAULTS, tool, frameRef: { current: null }, controlRef: { current: null },
+      strands: [middle], colors: null, pieces: null, mark: null, rings: [], boundary: boundaryOf([]), settings: DEFAULTS, tool, walker: null, frameRef: { current: null }, controlRef: { current: null },
       onDraw: () => {}, onErase: index => { erased.push(index) }, onZoom: () => {}, onNotice: () => {}, onSpaceTap: () => {},
     }) as Parts)
     return null
