@@ -6,7 +6,7 @@ import { Grower } from '../growth/engine'
 import { startPaths } from '../growth/seeds'
 import type { Strand } from '../growth/engine'
 import { lineColors } from './colors'
-import { addLine, boundaryOfDesign, boundaryRings, CELL_SEGMENTS, freshDesign, growthParams, jigsawOf, nodeCount, pieceOutlines, planChange, removeLine, resetState, startOf, type Design } from './design'
+import { addLine, boundaryOfDesign, boundaryRings, CELL_SEGMENTS, freshDesign, growthChanged, growthParams, jigsawOf, nodeCount, pieceOutlines, planChange, removeLine, resetState, segmentTotal, startOf, type Design } from './design'
 import { growthDxf, LAYER_BOUNDARY, LAYER_LINES, LAYER_NODES } from './dxfExport'
 import { parseProject, ProjectError, serializeProject } from './project'
 import { DEFAULTS, sanitizeSettings, type Settings } from './settings'
@@ -413,5 +413,24 @@ describe('jigsaw frames and Auto relax', () => {
     expect(planChange(d, { shape: 'rect' }).design.settings.relaxRounds).toBe(0)
     const off = freshDesign(sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw', relaxRounds: 300, autoRelax: false }))
     expect(planChange(off, { width: 240 }).design.settings.relaxRounds).toBe(300)
+  })
+})
+
+describe('settings that reach growing lines', () => {
+  const jigsaw = sanitizeSettings({ ...DEFAULTS, mode: 'jigsaw' })
+  it('sends every setting the engine uses, Slide up to among them, and none that only change the look', () => {
+    for (const patch of [{ slideReach: 20 }, { maxNodes: 900 }, { segmentLength: 1.5 }, { repelRadius: 9 }, { stepSize: 0.1 }, { randomness: 0.9 }, { seed: 5 }]) {
+      expect(growthChanged(jigsaw, { ...jigsaw, ...patch }), JSON.stringify(patch)).toBe(true)
+    }
+    for (const patch of [{ lineColor: '#ff0000' }, { boardThickness: 6 }, { showNodes: true }, { stepsPerFrame: 9 }]) {
+      expect(growthChanged(jigsaw, { ...jigsaw, ...patch }), JSON.stringify(patch)).toBe(false)
+    }
+    // Lines have no corners to slide.
+    expect(growthChanged(DEFAULTS, { ...DEFAULTS, slideReach: 20 })).toBe(false)
+  })
+  it('counts a closed line’s last segment, back to its start', () => {
+    const points = Float64Array.from([0, 0, 3, 0, 3, 4])
+    expect(segmentTotal([{ closed: true, points }])).toBe(3)
+    expect(segmentTotal([{ closed: false, points }, { closed: false, points: new Float64Array(0) }])).toBe(2)
   })
 })

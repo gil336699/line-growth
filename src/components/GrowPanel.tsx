@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { alignmentMax, fingerRange, LIMITS, scaledRange, type Settings } from '../lib/settings'
+import { seedPlacesStart } from '../lib/design'
 import { decimals, formatLength, mmPerUnit, UNIT_LABEL } from '../lib/units'
 import { Button, LengthField, NumberField, RangeField, Section, Segmented, SwitchField, type Option } from './Controls'
 import { Icon } from './Icon'
@@ -29,10 +30,10 @@ const lookOf = (growth: number): Look => LOOKS.find(l => l.growth === growth)?.v
 // A jigsaw's fingers: the look, how far the seams grow, how wide the fingers are, and the board they're cut from.
 // While the seams grow or the cells relax, they pass close to each other and the frame for a moment, so the
 // narrowest part is only checked against the board (warned and ringed) once they stop: a passing dip isn't a problem.
-function Fingers({ s, change, narrowest, moving }: { s: Settings; change: Change; narrowest: number | null; moving: boolean }) {
+function Fingers({ s, change, narrowest, over, moving }: { s: Settings; change: Change; narrowest: number | null; over: boolean; moving: boolean }) {
   const [min, max] = fingerRange(s)
   const scale = 1 / mmPerUnit(s.units, s.dpi)
-  const thin = !moving && narrowest !== null && narrowest < s.boardThickness
+  const thin = !moving && narrowest !== null && !over && narrowest < s.boardThickness
   return <Section title="Fingers" tip="How far the seams grow into fingers, which decides whether the pieces lock, and how wide the fingers are. Auto tune sets the forces below from these.">
     <Segmented label="Look" options={LOOKS} value={lookOf(s.jigsawGrowth)} onChange={look => change({ jigsawGrowth: LOOKS.find(l => l.value === look)!.growth }, 'jigsawGrowth')} />
     <RangeField label="Growth" value={s.jigsawGrowth} min={LIMITS.jigsawGrowth[0]} max={LIMITS.jigsawGrowth[1]} step={1} digits={0} suffix="%"
@@ -45,21 +46,21 @@ function Fingers({ s, change, narrowest, moving }: { s: Settings; change: Change
       tip="How thick the board you’ll cut is. A finger or neck narrower than the board is thick tends to snap, so the narrowest part is checked against it."
       onChange={boardThickness => change({ boardThickness }, 'boardThickness')} />
     {narrowest !== null && <p className={thin ? 'hint warning' : 'hint'}>
-      Narrowest part: {formatLength(narrowest, s.units, s.dpi, true)}{thin
+      Narrowest part: {over ? 'over ' : ''}{formatLength(narrowest, s.units, s.dpi, true)}{thin
         ? `, narrower than the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick (ringed in red). ${s.fingerWidth * s.boardThickness / Math.max(narrowest, 1e-6) > max
           ? `Lower Growth, or widen the fingers as far as they go (${formatLength(max, s.units, s.dpi, true)}) and check again.`
           : `Widen the fingers to at least ${formatLength(s.fingerWidth * s.boardThickness / Math.max(narrowest, 1e-6), s.units, s.dpi, true)} and check again, or lower Growth.`}`
-        : moving && narrowest < s.boardThickness ? ' so far; checked against the board when the seams stop moving.'
-        : `, as wide as the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick, or more.`}
+        : moving && !over && narrowest < s.boardThickness ? ' so far; checked against the board when the seams stop moving.'
+        : over && narrowest < s.boardThickness ? '.' : `, as wide as the ${formatLength(s.boardThickness, s.units, s.dpi, true)} board is thick, or more.`}
     </p>}
   </Section>
 }
 
 // Memoised: the panel only re-renders when its own props change, not on every growth frame.
-export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowest = null, moving = false }: { s: Settings; change: Change; onShuffle: () => void; narrowest?: number | null; moving?: boolean }) {
+export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowest = null, over = false, moving = false }: { s: Settings; change: Change; onShuffle: () => void; narrowest?: number | null; over?: boolean; moving?: boolean }) {
   const jigsaw = s.mode === 'jigsaw'
   return <>
-    {jigsaw && <Fingers s={s} change={change} narrowest={narrowest} moving={moving} />}
+    {jigsaw && <Fingers s={s} change={change} narrowest={narrowest} over={over} moving={moving} />}
     <Section title="Growth">
       <SwitchField label="Auto tune" checked={s.autoTune}
         tip={jigsaw
@@ -101,7 +102,7 @@ export const GrowPanel = memo(function GrowPanel({ s, change, onShuffle, narrowe
         <NumberField label="Seed" value={s.seed} min={LIMITS.seed[0]} max={LIMITS.seed[1]}
           tip="The same seed and settings always grow the same lines."
           onChange={seed => change({ seed: Math.round(seed) }, 'seed')} />
-        <Button className="icon-button" label="Shuffle seed" tip={s.mode === 'jigsaw' ? 'Pick a new random seed: it scatters new cells, so the pieces are cut again and the seams start over.' : 'Pick a new random seed. Lines already grown stay; new growth follows the new seed.'} onClick={onShuffle}><Icon name="dice" /></Button>
+        <Button className="icon-button" label="Shuffle seed" tip={s.mode === 'jigsaw' ? 'Pick a new random seed: it scatters new cells, so the pieces are cut again and the seams start over.' : seedPlacesStart(s) ? `Pick a new random seed: it places new ${s.start}, so the lines start again.` : 'Pick a new random seed. Lines already grown stay; new growth follows the new seed.'} onClick={onShuffle}><Icon name="dice" /></Button>
       </div>
       <p className="hint">Repulsion spreads the lines, attraction and alignment keep them smooth, and long edges split into new nodes until Max nodes. Try one change at a time while it grows.</p>
     </Section>

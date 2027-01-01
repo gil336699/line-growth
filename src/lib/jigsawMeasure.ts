@@ -7,8 +7,8 @@ import { signedArea, type Polygon } from '../growth/geometry'
 export type JigsawMeasure = {
   pieces: number
   smallest: number; largest: number // mm across: the square root of the smallest and largest piece's area
-  narrowest: number // mm; reach or more when no two cuts come closer than that
-  at: [number, number] | null // where: halfway between the two closest points
+  narrowest: number // mm; when no two cuts come closer than it looked (at is null), how far it looked
+  at: [number, number] | null // where: halfway between the two closest points, or null
   cut: number // mm: every seam once, plus the frame
 }
 
@@ -98,3 +98,15 @@ export function measureJigsaw(strands: Strand[], joints: Joint[], outlines: Poly
     narrowest, at, cut,
   }
 }
+
+// As measureJigsaw, looking as far as two fingers, which nearly always finds the narrowest part. When nothing is that
+// close, it looks as far as the board is thick, so a part too thin for the board is found however thin the fingers are
+// (up to ten fingers off, to stay quick).
+export function measureForBoard(strands: Strand[], joints: Joint[], outlines: Polygon[][], frame: { x: ArrayLike<number>; y: ArrayLike<number> },
+  frameLength: number, finger: number, board: number): JigsawMeasure {
+  const near = measureJigsaw(strands, joints, outlines, frame, frameLength, finger * 2)
+  return near.at || board <= finger * 2 ? near : measureJigsaw(strands, joints, outlines, frame, frameLength, Math.min(board, finger * 10))
+}
+
+// A part is too thin only where one was found: nothing found means it's wider than it looked.
+export const tooThin = (m: JigsawMeasure, board: number) => m.at !== null && m.narrowest < board

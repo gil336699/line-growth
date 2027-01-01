@@ -187,6 +187,12 @@ export function growthParams(s: Settings): GrowthParams {
   }
 }
 
+// Whether a settings change reaches the lines while they grow; anything else only changes how they're drawn.
+export function growthChanged(before: Settings, after: Settings): boolean {
+  const a = growthParams(before), b = growthParams(after)
+  return (Object.keys({ ...a, ...b }) as (keyof GrowthParams)[]).some(k => a[k] !== b[k])
+}
+
 // The jigsaw's lengths for a finger width: repel radius two fingers, ten segment lengths to it.
 export function fingerLengths(finger: number) {
   const repelRadius = JIGSAW_RECIPE.repelPerFinger * finger, segmentLength = repelRadius / JIGSAW_RECIPE.segmentsPerRepel
@@ -252,6 +258,8 @@ export function freshDesign(settings: Settings, imported: Imported | null = null
 }
 
 export const nodeCount = (state: GrowthState) => state.strands.reduce((sum, s) => sum + s.points.length / 2, 0)
+// Segments between neighbouring nodes: a closed line has as many as nodes, an open one has one fewer.
+export const segmentTotal = (strands: Strand[]) => strands.reduce((sum, s) => sum + Math.max(0, s.points.length / 2 - (s.closed ? 0 : 1)), 0)
 export const lineLength = (strands: Strand[]) => strands.reduce((sum, s) => {
   const p = s.points, n = p.length / 2
   let total = 0
@@ -273,6 +281,7 @@ const PIECES = ['pieceCount', 'corners', 'edgeCorners'] as const
 const RELAX = ['relaxRounds'] as const
 // Starts the seed places, so a new seed makes a new start.
 const SEEDED = ['circles', 'cells']
+export const seedPlacesStart = (s: Pick<Settings, 'mode' | 'start'>) => s.mode === 'lines' && SEEDED.includes(s.start)
 
 export type Plan = { design: Design; discards: boolean }
 

@@ -22,7 +22,7 @@ const shapes = (imported: boolean): Option<BoundaryShape>[] => [
 ]
 const STARTS: Option<StartShape>[] = [
   { value: 'circle', label: 'Circle', tip: 'Start from a small circle in the roomiest part of the boundary.' },
-  { value: 'line', label: 'Line', tip: 'Start from a short straight line across the middle.' },
+  { value: 'line', label: 'Line', tip: 'Start from a straight line across the roomiest part of the boundary, usually the middle.' },
   { value: 'circles', label: 'Circles', tip: 'Start from several small circles scattered at random. The seed places them.' },
   { value: 'cells', label: 'Cells', tip: 'Start from Voronoi cells that fill the boundary, holes and all, each a closed line that grows into its own piece. The seed places them.' },
   { value: 'outline', label: 'Outline', tip: 'Start from a copy of the boundary, set in from the edge, which grows inward.' },
@@ -82,7 +82,7 @@ export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, c
       <Segmented label="Units" options={UNITS} value={s.units} onChange={units => change({ units }, 'units')} />
       <div className="pair">
         <LengthField label="Width" mm={s.width} min={LIMITS.width[0]} max={LIMITS.width[1]} units={s.units} dpi={s.dpi} compact
-          tip={aspect ? 'Sheet width. The height follows, so the imported drawing keeps its proportions, and everything scales with it.' : jigsaw ? 'Sheet width. A new size cuts new pieces.' : 'Sheet width. Grown lines stretch with the sheet.'}
+          tip={aspect ? `Sheet width. The height follows, so the imported drawing keeps its proportions${jigsaw ? '. A new size cuts new pieces.' : ', and the lines scale with it.'}` : jigsaw ? 'Sheet width. A new size cuts new pieces.' : 'Sheet width. Grown lines stretch with the sheet.'}
           onChange={width => change(aspect ? { width, height: width / aspect } : { width }, 'width')} />
         <Button className="icon-button swap" label="Swap width and height" tip="Swap width and height, to turn the sheet on its side."
           unavailable={Boolean(aspect) && 'Swapping would stretch the imported drawing. Rotate it in your drawing app instead.'}
@@ -104,7 +104,7 @@ export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, c
       }} />
       {s.shape !== 'imported' && <LengthField label="Margin" mm={Math.min(s.margin, marginMax(s))} min={0} max={marginMax(s)} units={s.units} dpi={s.dpi} small
         tip="Gap between the sheet edge and the boundary." onChange={margin => change({ margin }, 'margin')} />}
-      <Button className="wide" tip="Open an SVG from Illustrator, Inkscape or Figma. Its largest closed path becomes the boundary, shapes cut into it become holes, and every other path grows. You can also drop an SVG on the window."
+      <Button className="wide" tip={`Open an SVG from Illustrator, Inkscape or Figma. Its largest closed path becomes the ${jigsaw ? 'frame' : 'boundary'}, shapes cut into it become holes, and ${jigsaw ? 'its other paths aren’t used' : 'the other paths inside it grow'}. You can also drop an SVG on the window.`}
         onClick={onImport}><Icon name="import" />Import SVG…</Button>
       {imported && <p className="hint">
         <b>{imported.name}</b>: {formatLength(imported.width, s.units, s.dpi)} × {formatLength(imported.height, s.units, s.dpi)} page,
@@ -115,7 +115,7 @@ export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, c
       {imported && s.shape === 'imported' && imported.sized === 'css' && <div className="notice" role="status"><p>{ASSUMED.css}</p></div>}
     </Section>
 
-    {jigsaw && <Section title="Cells" tip="The frame is cut into Voronoi cells, one per piece: each cell is the area nearer its point than any other point. Their edges, the seams, grow into fingers between the pieces. A change here cuts new pieces, so the seams start again.">
+    {jigsaw && <Section title="Cells" tip="The frame is cut into Voronoi cells, one per piece: each cell is the area nearer its point than any other point. Their edges, the seams, grow into fingers between the pieces. A change here, except to Slide up to, cuts new pieces, so the seams start again.">
       <RangeField label="Cells" value={s.pieceCount} min={LIMITS.pieceCount[0]} max={LIMITS.pieceCount[1]} step={1} digits={0} log
         tip="About how many pieces. A sliver too small to cut joins a neighbour, and a cell the frame cuts in two makes two pieces."
         onChange={pieceCount => change({ pieceCount: Math.round(pieceCount), ...(s.autoRelax ? { relaxRounds: 0 } : {}) }, 'pieceCount')} />
@@ -124,7 +124,7 @@ export const ShapePanel = memo(function ShapePanel({ s, imported, customCount, c
         onChange={relaxRounds => change({ relaxRounds: Math.round(relaxRounds), autoRelax: false }, 'relaxRounds')} />
       <div className="button-pair">
         <Button pressed={autoRelax} shortcut="P"
-          tip={relaxing ? 'Stop relaxing the cells, and keep them as they are.' : autoRelax ? 'Auto relax is on: a new layout or cell count relaxes until you stop it. Press to turn it off.' : 'Relax the cells a round at a time and watch them even out. They keep relaxing until you press it again, or Grow. It stays on, so a new layout or cell count relaxes too.'}
+          tip={relaxing ? 'Stop relaxing the cells, and keep them as they are.' : autoRelax ? 'Auto relax is on: a new layout or cell count relaxes until you stop it. Press to turn it off.' : 'Relax the cells a round at a time and watch them even out. They keep relaxing until you press it again, or Grow. While it’s on, a new layout or cell count relaxes too.'}
           onClick={onAutoRelax}><Icon name={relaxing ? 'pause' : 'play'} />Auto relax</Button>
         <Button tip="Scatter a new set of cells from a new random seed. The seed is on the Grow tab." onClick={onShuffle}><Icon name="dice" />New layout</Button>
       </div>

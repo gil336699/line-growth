@@ -97,7 +97,7 @@ Pictures have no lines to grow. When Illustrator can't write a shape's look as S
 
 ### Exports
 
-Every export holds what the view shows: the lines, plus the boundary and the nodes when those are shown.
+SVG, DXF and PNG hold what the view shows: the lines, plus the boundary and the nodes when those are shown (DXF leaves out the fill). The Laser SVG holds only the cuts.
 
 | Export | Contents | Units |
 | --- | --- | --- |
@@ -151,7 +151,7 @@ Lengths that scale with the sheet (segment length, repel radius, step size) use 
 | 1, 2 | Boundary, nodes |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘S, ⌘O | Save, open project |
-| Esc | Close a dialog, or go back to Draw |
+| Esc | Close a dialog (the browser's Back does too), or go back to Draw |
 | ? | Shortcuts and quick start |
 
 ## How it works
@@ -198,7 +198,7 @@ Measured on an Apple-silicon Mac, in Node 26 for the engine alone and in the app
 The crossing check costs about 10 % in ordinary growth. When settings are out of balance and thousands of nodes are held back each step, a step at 20,000 nodes takes about 46 ms, and the status says the lines are packed too tightly.
 
 - Up to 100,000 nodes can be set. Beyond about 50,000, growth is slow and files are large.
-- PNG export is limited to 16,384 px a side and 120 megapixels, which browsers can draw. Use SVG for larger work.
+- PNG export is limited to 16,384 px a side and 120 megapixels, which desktop browsers can draw; phones may manage less. Use SVG for larger work.
 - The live design is kept in the browser's local storage, every 5 seconds while lines grow and whenever the page is hidden or closed. Local storage holds about 5 MB. Designs above roughly 100,000 nodes may not fit, so save a project file to keep work.
 - Browsers slow a hidden tab's timers, even a worker's, to a few a second. Growth catches up by running longer batches, so it keeps going at about 90 steps per second at the default size in a background tab, but Pause can then take up to a quarter of a second.
 - The Cells start takes 15 ms for 30 cells in the default circle and 60 ms for 200, and 109 ms for 200 in a 4,096-point outline (Node); at Size 60 % and a corner Position, 42 ms for 30 and 116 ms for 200 there. 30 cells in the default circle grow from 917 nodes to 2,160 in under a second, at 120 steps/s in the app.
@@ -251,7 +251,7 @@ The engine is plain TypeScript with no React, and every module has tests beside 
 
 ## Credits
 
-Rebuilt from Gil's Differential Growth panel for Adobe Illustrator. The UI components and SVG reader come from [Voronoi Studio](https://github.com/gil336699/voronoi-studio), and the worker pattern from [Growth Studio](https://github.com/gil336699/growth-studio). The Cells start and Jigsaw clip cells with [clipper2-ts](https://github.com/countertype/clipper2-ts), a port of Angus Johnson's Clipper2 (Boost Software License 1.0). The Viridis gradient is the colour map by Stéfan van der Walt and Nathaniel Smith (CC0).
+Rebuilt from Gil's Differential Growth panel for Adobe Illustrator. The UI components and SVG reader come from [Voronoi Studio](https://github.com/gil336699/voronoi-studio), and the worker pattern from [Growth Studio](https://github.com/gil336699/growth-studio). The Cells start and Jigsaw clip cells with [clipper2-ts](https://github.com/countertype/clipper2-ts), a port of Angus Johnson's Clipper2 (Boost Software License 1.0). The Viridis gradient is the colour map by Nathaniel J. Smith, Stéfan van der Walt and Eric Firing (CC0).
 
 ## License
 

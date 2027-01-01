@@ -3,7 +3,7 @@
 // drawing, and commits it to the design when growth stops.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Path } from './growth/seeds'
-import { addLine, boundaryRings, growthParams, lineLength, nodeCount, planChange, removeLine, resetState, type Design, type GrowthState, type Imported } from './lib/design'
+import { addLine, boundaryRings, growthChanged, growthParams, lineLength, segmentTotal, nodeCount, planChange, removeLine, resetState, type Design, type GrowthState, type Imported } from './lib/design'
 import { emptyHistory, record, redo as redoStep, undo as undoStep, type History } from './lib/history'
 import type { Settings } from './lib/settings'
 import { GrowthClient } from './worker/client'
@@ -11,10 +11,7 @@ import { unpack, type FromRunner } from './worker/runner'
 
 export type Status = { text: string; warning?: boolean } | null
 // held: about how many nodes are held back from crossing per step, averaged over recent frames.
-export type Stats = { revision: number; step: number; nodes: number; lines: number; length: number; settling: boolean; filled: boolean; rate: number; held: number }
-
-// Settings the worker needs while it grows; anything else only changes how lines are drawn.
-const GROWTH_KEYS: (keyof Settings)[] = ['maxNodes', 'segmentLength', 'repelRadius', 'repulsion', 'alignment', 'attraction', 'stepSize', 'randomness', 'seed']
+export type Stats = { revision: number; step: number; nodes: number; lines: number; segments: number; length: number; settling: boolean; filled: boolean; rate: number; held: number }
 
 export function useGrowth(initial: () => { design: Design; saved: boolean }, setStatus: (status: Status) => void) {
   const [first] = useState(initial)
@@ -22,7 +19,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
   const committed = useRef<Design>(first.design)
   const live = useRef<GrowthState>(first.design.state)
   const statsOf = (state: GrowthState, revision: number, settling = false, rate = 0, held = 0, filled = false): Stats =>
-    ({ revision, step: state.step, nodes: nodeCount(state), lines: state.strands.length, length: lineLength(state.strands), settling, filled, rate, held })
+    ({ revision, step: state.step, nodes: nodeCount(state), lines: state.strands.length, segments: segmentTotal(state.strands), length: lineLength(state.strands), settling, filled, rate, held })
   const [stats, setStats] = useState<Stats>(() => statsOf(first.design.state, 0))
   const revision = useRef(0)
   const [running, setRunning] = useState(false)
@@ -139,7 +136,7 @@ export function useGrowth(initial: () => { design: Design; saved: boolean }, set
         return
       }
       commit({ ...next, state: live.current })
-      if (GROWTH_KEYS.some(k => next.settings[k] !== cur.settings[k])) client.current?.params(paramsFor(next.settings))
+      if (growthChanged(cur.settings, next.settings)) client.current?.params(paramsFor(next.settings))
       if (next.settings.stepsPerFrame !== cur.settings.stepsPerFrame) client.current?.speed(next.settings.stepsPerFrame)
     }
     const cur = current()

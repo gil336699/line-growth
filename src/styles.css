@@ -372,8 +372,8 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .transport button:has(.compact-label), .floating-bar button:has(.compact-label) { width: 34px; min-width: 34px; padding: 0; }
 }
 
-/* Tablets: the sheet on top with its bars and dock inside it, panels side by side below. */
-@media (max-width: 899px) {
+/* Tablets, and phones on their side: the sheet on top with its bars and dock inside it, panels side by side below. */
+@media (max-width: 899px), (max-width: 999px) and (max-height: 500px) {
   .studio { overflow: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto; grid-template-areas: "brand brand" "center center" "sidebar inspector"; }
   .stage { position: relative; inset: auto; grid-area: center; overflow: hidden; border-radius: var(--r-panel); background: rgba(0, 0, 0, .04); }
   .center { min-height: max(460px, 64dvh); padding: 10px; }
@@ -382,16 +382,24 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
   .tab-panel { flex: none; -webkit-mask-image: none; mask-image: none; }
 }
 
-/* Phones: one column, with a tall sheet view. */
+/* Phones: one column, with a tall sheet view, and the quick start below it rather than over it. */
 @media (max-width: 599px) {
-  .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto; grid-template-areas: "brand" "center" "sidebar" "inspector"; }
-  .center { min-height: 78dvh; }
+  .studio { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto; grid-template-areas: "brand" "center" "guide" "sidebar" "inspector"; }
+  .studio > .quick-start { grid-area: guide; position: relative; z-index: 1; width: 100%; }
+  /* Tall enough that the sheet isn't squeezed small between its bars, however little of the page the browser shows. */
+  .center { min-height: max(78dvh, 540px); }
   .view-caption { display: none; }
   /* Pinch zooms on phones, so the bar keeps only the fit button. */
   .zoom-step, .floating-bar .bar-divider { display: none; }
   .timeline { flex-wrap: wrap; }
   .timeline-status { order: 5; flex-basis: 100%; padding: 2px 4px 0; }
   .help-card dl div { grid-template-columns: 112px 1fr; }
+}
+
+/* A phone on its side: the quick start goes below the sheet too, as there's no room beside it. */
+@media (min-width: 600px) and (max-width: 999px) and (max-height: 500px) {
+  .studio { grid-template-rows: auto auto auto auto; grid-template-areas: "brand brand" "center center" "guide guide" "sidebar inspector"; }
+  .studio > .quick-start { grid-area: guide; position: relative; z-index: 1; width: 100%; }
 }
 
 /* Help that depends on the pointer: touch screens can't hover to see tips, and have no keys to press. Revert keeps a
@@ -404,10 +412,23 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: v
 
 /* Larger targets for touch. */
 @media (pointer: coarse) {
-  button { min-height: 40px; }
-  .floating-bar button, .tab-list [role='tab'], .button-row[role='group'] button { min-height: 36px; }
-  .floating-bar .icon-button { width: 36px; min-width: 36px; }
-  select, .number-input { min-height: 36px; }
+  /* 44 px, as Apple asks. */
+  button, .transport button, .confirm-actions button, .quick-start button, .floating-bar button, .tab-list [role='tab'], .button-row[role='group'] button,
+  select, .number-input, .seed-row button, .pair .swap, .inline-number, .switch-row, .color-row { min-height: 44px; }
+  .icon-button, .pair .swap, .transport .icon-button, .floating-bar .icon-button, .seed-row .icon-button { width: 44px; min-width: 44px; }
+  .floating-bar button, .floating-bar button:has(.compact-label), .transport button:has(.compact-label) { min-width: 44px; width: auto; }
+  .anchor-grid { grid-template-columns: repeat(3, 44px); grid-auto-rows: 44px; }
+  .anchor-grid button { width: 44px; height: 44px; }
+  input[type='range'] { height: 44px; }
+}
+/* On a phone the larger buttons still fit on one row, a little closer together. */
+@media (pointer: coarse) and (max-width: 599px) {
+  .viewport-bar-row { gap: 6px; }
+  .floating-bar button { padding: 0 7px; }
+  .zoom-readout { min-width: 44px; }
+  .timeline { column-gap: 4px; padding: 8px 6px; }
+  .transport { gap: 4px; }
+  .transport button { padding: 0 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

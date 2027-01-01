@@ -129,13 +129,13 @@ export function drawGrowth(ctx: CanvasRenderingContext2D, strands: Strand[], rin
   }
 }
 
-// Largest PNG the app will try. Browsers fail above roughly 16k pixels a side or a few hundred megapixels.
+// Largest PNG the app will try. Most desktop browsers can draw somewhat larger ones; phones, smaller.
 export const PNG_MAX_SIDE = 16_384
 export const PNG_MAX_PIXELS = 120_000_000
 
 export function pngProblem(width: number, height: number): string | null {
-  if (width > PNG_MAX_SIDE || height > PNG_MAX_SIDE) return `That PNG would be ${width.toLocaleString()} × ${height.toLocaleString()} px, over the ${PNG_MAX_SIDE.toLocaleString()} px a side browsers can draw. Lower the pixels per inch on the Shape tab, or export SVG.`
-  if (width * height > PNG_MAX_PIXELS) return `That PNG would be ${Math.round((width * height) / 1e6)} megapixels, more than browsers can draw. Lower the pixels per inch on the Shape tab, or export SVG.`
+  if (width > PNG_MAX_SIDE || height > PNG_MAX_SIDE) return `That PNG would be ${width.toLocaleString()} × ${height.toLocaleString()} px, over this app’s limit of ${PNG_MAX_SIDE.toLocaleString()} px a side. Lower the pixels per inch on the Shape tab, or export SVG.`
+  if (width * height > PNG_MAX_PIXELS) return `That PNG would be ${Math.round((width * height) / 1e6)} megapixels, over this app’s limit of ${PNG_MAX_PIXELS / 1e6}. Lower the pixels per inch on the Shape tab, or export SVG.`
   return null
 }
 

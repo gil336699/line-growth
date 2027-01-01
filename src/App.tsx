@@ -11,20 +11,22 @@ import { TooltipLayer } from './components/Tooltip'
 import { Boundary, boundaryOf } from './growth/boundary'
 import { lineColors, pieceColors } from './lib/colors'
 import { boundaryCurves, boundaryRings, CURVE_TOLERANCE, freshDesign, jigsawOf, pieceNeighbours, pieceOutlines, startOf, type Design, type Imported } from './lib/design'
-import { measureJigsaw } from './lib/jigsawMeasure'
+import { measureForBoard, tooThin } from './lib/jigsawMeasure'
 import { growthDxf } from './lib/dxfExport'
 import { EXTENSION, parseProject, ProjectError, serializeProject } from './lib/project'
 import { pngProblem, renderPng } from './lib/render'
 import { saveFile } from './lib/saveFile'
 import { DEFAULTS, LIMITS, sanitizeSettings, type Mode, type Settings } from './lib/settings'
-import { growthSvg, laserSvg } from './lib/svgExport'
+import { growthSvg, laserSvg, nothingToExport } from './lib/svgExport'
 import { JIGSAW_RECIPE } from './growth/jigsaw'
 import { Segmented } from './components/Controls'
 import type { Piece } from './lib/render'
 import { captureDrawing, readSvgDrawing, scaleDrawing, SvgShapeError } from './lib/svgImport'
 import { MAX_PATH_SEGMENTS, segmentCount } from './lib/pieces'
 import { pixelSize, toUnits, trimZeros, UNIT_LABEL } from './lib/units'
+import { useBack } from './useBack'
 import { useGrowth, type Status } from './useGrowth'
+import { useMedia } from './useMedia'
 
 const CELL_ROUND_MS = 45 // Auto relax: a round about every third frame, slow enough to watch
 
@@ -89,6 +91,11 @@ export function App() {
   const [showHelp, setShowHelp] = useState(false)
   const [showQuickStart, setShowQuickStart] = useState(() => storage.get(QUICK_START_KEY) !== '1')
   const [pending, setPending] = useState<Pending | null>(null)
+  // The browser's Back closes a dialog, as Esc does, before it leaves the page.
+  useBack(showHelp, () => setShowHelp(false))
+  useBack(pending !== null, () => setPending(null))
+  // On phones the quick start goes below the sheet: over it, it covers the bars.
+  const phone = useMedia('(max-width: 599px), (max-width: 999px) and (max-height: 500px)')
   const [openError, setOpenError] = useState('')
   const frameRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<StageControls | null>(null)
@@ -149,9 +156,9 @@ export function App() {
   const measured = useMemo(() => {
     if (!jigsaw || !pieces) return null
     const finger = s.repelRadius / JIGSAW_RECIPE.repelPerFinger
-    return measureJigsaw(strands, joints ?? [], pieces.map(p => p.rings), frameDots, boundary.length, finger * 2)
+    return measureForBoard(strands, joints ?? [], pieces.map(p => p.rings), frameDots, boundary.length, finger, s.boardThickness)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remeasured by measureKey, not on every frame
-  }, [measureKey, jigsaw, s.repelRadius, frameDots, boundary, joints])
+  }, [measureKey, jigsaw, s.repelRadius, s.boardThickness, frameDots, boundary, joints])
   // How many paths the longest line exports as, past Illustrator's limit on points in a path.
   const splitInto = strands.reduce((most, t) => Math.max(most, Math.ceil(segmentCount(t.points.length / 2, t.closed) / MAX_PATH_SEGMENTS)), 1)
 
@@ -219,7 +226,7 @@ export function App() {
       body: 'A new frame, sheet size, cell count, layout, relax round or corner setting cuts new pieces, and the seams grown so far start again. Undo brings them back.', run,
     } : {
       title: 'Start the lines again?', confirm: 'Start again',
-      body: 'A new boundary shape or start shape grows from the start, replacing the lines grown so far. Undo brings them back.', run,
+      body: 'A new boundary or a new start (its shape, size, count or seed) grows from the start, replacing the lines grown so far. Undo brings them back.', run,
     })
   }, [guard, unsaved, discards, changeDesign, setRelaxHeld, jigsaw])
 
@@ -349,7 +356,7 @@ export function App() {
   }
 
   const exportFile = async (kind: ExportKind) => {
-    if (busy) return
+    if (busy || nothingToExport(s, growth.current().state.strands.length)) return
     const d = growth.current()
     const base = baseName(s, d.imported)
     const lines = d.state.strands
@@ -389,7 +396,8 @@ export function App() {
   // With Auto relax on, a new layout starts from the scattered points and relaxes again, to be watched.
   // In a jigsaw a new seed cuts new pieces, so grown seams are confirmed first, as any other new layout is.
   const shuffle = useCallback(() => change({ seed: randomSeed(), ...(s.mode === 'jigsaw' && s.autoRelax ? { relaxRounds: 0 } : {}) }, 'seed'), [change, s.mode, s.autoRelax])
-  const undoHolding = () => { setRelaxHeld(true); void growth.undo() }
+  // A message about what's undone isn't true any more. Warnings stay.
+  const undoHolding = () => { setStatus(prev => (prev?.warning ? prev : null)); setRelaxHeld(true); void growth.undo() }
   const redoHolding = () => { setRelaxHeld(true); void growth.redo() }
   // Auto relax on: relaxing goes on from the rounds so far (cutting new pieces, so grown seams start again, after
   // asking); off: the cells stay as they are.
@@ -409,7 +417,7 @@ export function App() {
       const typing = Boolean(target?.closest('input, select, textarea'))
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
-      if (event.key === 'Escape') { setShowHelp(false); setPending(null); if (!typing) setTool('draw'); return }
+      if (event.key === 'Escape') { if (pending || showHelp) { setShowHelp(false); setPending(null) } else if (!typing) setTool('draw'); return }
       if (pending || showHelp) return
       if (mod && key === 's') { event.preventDefault(); void saveProject(); return }
       if (mod && key === 'o') { event.preventDefault(); openProject(); return }
@@ -445,7 +453,7 @@ export function App() {
   const strained = growth.running && stats.held > Math.max(40, stats.nodes * 0.02)
     && (jigsaw
       ? 'Seams are packed too tightly to move freely. Lower Growth, or make the fingers narrower.'
-      : ratio > 4
+      : ratio > 5
       ? `Lines are packed too tightly to move freely. The repel radius is ${ratio.toFixed(1)} segment lengths; keep it under about 5${s.autoTune ? '' : ', or turn on Auto tune'}.`
       : s.autoTune
         ? 'Lines are packed too tightly to move freely. Raise Max nodes: Auto tune then makes the lines finer, with room to move.'
@@ -456,7 +464,7 @@ export function App() {
   return <main className="studio">
     <TooltipLayer />
     <div className="stage">
-      <Stage strands={strands} colors={colors} pieces={pieces} mark={measured && !moving && measured.narrowest < s.boardThickness ? measured.at : null} rings={rings} boundary={boundary} settings={s} tool={activeTool} frameRef={frameRef} controlRef={stageRef}
+      <Stage strands={strands} colors={colors} pieces={pieces} mark={measured && !moving && tooThin(measured, s.boardThickness) ? measured.at : null} rings={rings} boundary={boundary} settings={s} tool={activeTool} frameRef={frameRef} controlRef={stageRef}
         onDraw={path => { growth.draw(path); setStatus(null) }} onErase={index => { growth.erase(index); setStatus({ text: 'Removed a line. Undo brings it back.' }) }}
         onZoom={setZoom} onNotice={text => setStatus({ text })} onSpaceTap={() => { if (!pending && !showHelp) toggleGrow() }} />
     </div>
@@ -474,7 +482,7 @@ export function App() {
         { id: 'style', label: 'Style', title: 'Line width, colours, and whether the boundary and nodes show.' },
         { id: 'file', label: 'File', title: 'Save or open a project, and export SVG, DXF or PNG.', badge: unsaved ? 'unsaved changes' : undefined },
       ]} />
-      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} narrowest={measured?.narrowest ?? null} moving={moving} /></TabPanel>
+      <TabPanel idBase="design" id="grow" value={tab}><GrowPanel s={s} change={change} onShuffle={shuffle} narrowest={measured?.narrowest ?? null} over={measured !== null && !measured.at} moving={moving} /></TabPanel>
       <TabPanel idBase="design" id="shape" value={tab}>
         <ShapePanel s={s} imported={design.imported} customCount={design.custom.length} change={change} onImport={importSvg}
           seams={cut?.seams.length ?? 0} pieces={cut?.pieces.length ?? 0} rounds={cut?.rounds ?? 0} settled={cut?.settled ?? false} still={cut?.still ?? false} relaxing={cellsRelaxing} autoRelax={s.autoRelax && !relaxHeld}
@@ -482,7 +490,7 @@ export function App() {
       </TabPanel>
       <TabPanel idBase="design" id="style" value={tab}><StylePanel s={s} change={change} /></TabPanel>
       <TabPanel idBase="design" id="file" value={tab}>
-        <FilePanel s={s} change={change} splitInto={splitInto} unsaved={unsaved} atRisk={atRisk} busy={busy} openError={openError} fromFile={s.shape === 'imported' && Boolean(design.imported)}
+        <FilePanel s={s} change={change} splitInto={splitInto} lines={stats.lines} unsaved={unsaved} atRisk={atRisk} busy={busy} openError={openError} fromFile={s.shape === 'imported' && Boolean(design.imported)}
           onNew={newDesign} onOpen={openProject} onSave={() => void saveProject()} onExport={kind => void exportFile(kind)} />
       </TabPanel>
       <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Choose a project file" onChange={event => {
@@ -500,19 +508,24 @@ export function App() {
     <div className="center">
       <ViewBar tool={activeTool} setTool={setTool} s={s} toggle={toggle} zoom={zoom} onFit={() => stageRef.current?.fit()} onZoom={f => stageRef.current?.zoomBy(f)} />
       <div className="sheet-frame" ref={frameRef}>
-        {showQuickStart && <QuickStart onClose={closeQuickStart} />}
+        {showQuickStart && !phone && <QuickStart onClose={closeQuickStart} />}
       </div>
-      <Dock running={growth.running} relaxing={growth.relaxing} stopping={growth.stopping} canGrow={noLines}
+      <Dock jigsaw={jigsaw} running={growth.running} relaxing={growth.relaxing} stopping={growth.stopping} canGrow={noLines}
         onGrow={grow} onRelax={() => { setStatus(null); growth.relax() }} onPause={pause} onStep={() => { setStatus(null); growth.step() }} onReset={reset} canReset={resetBlocked}
         status={statusText} warning={Boolean(status ? status.warning : strained)}
         canUndo={growth.canUndo} canRedo={growth.canRedo} onUndo={() => undoHolding()} onRedo={() => redoHolding()} />
     </div>
+
+    {showQuickStart && phone && <QuickStart onClose={closeQuickStart} />}
 
     <aside className="inspector side-panel glass" aria-label="Measurements">
       <Inspector s={s} stats={stats} boundaryLength={boundary.length} boundaryPoints={boundaryPoints} jigsaw={measured} moving={moving} />
     </aside>
 
     {pending && <ConfirmDialog pending={pending} onCancel={() => setPending(null)} />}
-    {showHelp && <HelpDialog onClose={() => setShowHelp(false)} onQuickStart={() => { setShowHelp(false); setShowQuickStart(true) }} />}
+    {showHelp && <HelpDialog onClose={() => setShowHelp(false)} onQuickStart={() => {
+      setShowHelp(false); setShowQuickStart(true)
+      if (phone) window.setTimeout(() => document.querySelector('.quick-start')?.scrollIntoView({ block: 'center' }), 60) // below the sheet there
+    }} />}
   </main>
 }

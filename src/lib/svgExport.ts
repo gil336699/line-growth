@@ -137,10 +137,15 @@ export function fillHoles(strand: Strand, rings: Polygon[]): string {
   return d
 }
 
+// Why an export would be empty, or false when it holds something.
+export function nothingToExport(s: Pick<Settings, 'mode' | 'showBoundary'>, lines: number): string | false {
+  return lines === 0 && s.mode !== 'jigsaw' && !s.showBoundary && 'There’s nothing to export: no lines, and the boundary is hidden. Draw a line, choose a start shape on the Shape tab, or show the boundary.'
+}
+
 // What an export will hold, in plain words, for the File tab.
-export function exportContents(s: Pick<Settings, 'showBoundary' | 'showNodes' | 'fill'> & Partial<Pick<Settings, 'mode'>>): string[] {
+export function exportContents(s: Pick<Settings, 'showBoundary' | 'showNodes' | 'fill'> & Partial<Pick<Settings, 'mode'>>, lines = 1): string[] {
   if (s.mode === 'jigsaw') return ['the seams', 'the frame', ...(s.fill ? ['the pieces in their colours'] : []), ...(s.showNodes ? ['the nodes'] : [])]
-  return ['the lines', ...(s.fill ? ['the fill'] : []), ...(s.showBoundary ? ['the boundary'] : []), ...(s.showNodes ? ['the nodes'] : [])]
+  return [...(lines ? ['the lines'] : []), ...(s.fill && lines ? ['the fill'] : []), ...(s.showBoundary ? ['the boundary'] : []), ...(s.showNodes && lines ? ['the nodes'] : [])]
 }
 
 // colors: each line's own colour (lib/colors.ts), written on its path, or null for the one line and fill colour.

@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { listWords } from '../lib/listWords'
 import { pngProblem } from '../lib/render'
 import type { Settings } from '../lib/settings'
-import { exportContents } from '../lib/svgExport'
+import { exportContents, nothingToExport } from '../lib/svgExport'
 import { MAX_PATH_SEGMENTS } from '../lib/pieces'
 import { pixelSize } from '../lib/units'
 import { Button, Section, SwitchField } from './Controls'
@@ -11,14 +11,15 @@ import type { Change } from './GrowPanel'
 export type ExportKind = 'svg' | 'dxf' | 'png' | 'laser'
 
 // Memoised: the panel only re-renders when its own props change, not on every growth frame.
-export const FilePanel = memo(function FilePanel({ s, change, splitInto, unsaved, atRisk, busy, fromFile, onNew, onOpen, onSave, onExport, openError }: {
-  s: Settings; change: Change; splitInto: number; unsaved: boolean; atRisk: boolean; busy: string | false; fromFile: boolean
+export const FilePanel = memo(function FilePanel({ s, change, splitInto, lines, unsaved, atRisk, busy, fromFile, onNew, onOpen, onSave, onExport, openError }: {
+  s: Settings; change: Change; splitInto: number; lines: number; unsaved: boolean; atRisk: boolean; busy: string | false; fromFile: boolean
   onNew: () => void; onOpen: () => void; onSave: () => void; onExport: (kind: ExportKind) => void; openError: string
 }) {
   const [pw, ph] = pixelSize(s.width, s.height, s.dpi)
   const pngBlocked = pngProblem(pw, ph)
   const svgSize = s.units === 'px' ? `${pw.toLocaleString()} × ${ph.toLocaleString()} pixels` : `at real size, in ${s.units === 'in' ? 'inches' : s.units === 'pt' ? 'points' : 'millimetres'}`
-  const contents = listWords(exportContents(s))
+  const contents = listWords(exportContents(s, lines))
+  const blocked = busy || nothingToExport(s, lines)
   return <>
     <Section title="Project">
       <p className="hint save-state">{unsaved ? <><span className="dot" aria-hidden="true" />Unsaved changes since the last save.</> : 'All changes saved.'}</p>
@@ -49,19 +50,19 @@ export const FilePanel = memo(function FilePanel({ s, change, splitInto, unsaved
 
     <Section title={s.mode === 'jigsaw' ? 'For Illustrator and CAD' : 'For Illustrator, plotters and lasers'}>
       <div className="button-row">
-        <Button tip={s.mode === 'jigsaw' ? `The seams and frame as paths, ${svgSize}, with each piece as a closed shape in its own colour underneath when Fill is on. For drawing, not cutting: the frame comes first and the fills overlap. Use Laser SVG to cut.` : `The lines as paths, ${svgSize}, on a page the size of the sheet.${s.units === 'px' ? ' To cut or plot it at real size, set the sheet in mm or inches.' : ''} Opens in Illustrator, Inkscape, Figma and laser software.`} unavailable={busy} onClick={() => onExport('svg')}>SVG</Button>
-        <Button tip={`${s.smoothCurves ? 'AutoCAD 2000 DXF' : 'AutoCAD R12 DXF'} in ${s.units === 'in' ? 'inches' : 'millimetres'}, one ${s.smoothCurves ? 'spline' : 'polyline'} per ${s.mode === 'jigsaw' ? 'seam' : 'line'} (past Illustrator’s limit, ${s.smoothCurves ? 'splines' : 'polylines'} that meet end to end), for CAD, plotters and CAM.${s.smoothCurves ? ' For software that can’t read splines, turn Smooth curves off.' : ''}${s.mode === 'jigsaw' ? ' The frame is orange, on a layer of its own (FRAME), and comes last, so you can cut it last.' : ''}`} unavailable={busy} onClick={() => onExport('dxf')}>DXF</Button>
+        <Button tip={s.mode === 'jigsaw' ? `The seams and frame as paths, ${svgSize}, with each piece as a closed shape in its own colour underneath when Fill is on. For drawing, not cutting: the frame comes before the seams, and the edges of the fills repeat the cuts. Use Laser SVG to cut.` : `The lines as paths, ${svgSize}, on a page the size of the sheet.${s.units === 'px' ? ' To cut or plot it at real size, set the sheet in mm or inches.' : ''} Opens in Illustrator, Inkscape, Figma and laser software.`} unavailable={blocked} onClick={() => onExport('svg')}>SVG</Button>
+        <Button tip={`${s.smoothCurves ? 'AutoCAD 2000 DXF' : 'AutoCAD R12 DXF'} in ${s.units === 'in' ? 'inches' : 'millimetres'}, one ${s.smoothCurves ? 'spline' : 'polyline'} per ${s.mode === 'jigsaw' ? 'seam' : 'line'} (past Illustrator’s limit, ${s.smoothCurves ? 'splines' : 'polylines'} that meet end to end), for CAD, plotters and CAM.${s.smoothCurves ? ' For software that can’t read splines, turn Smooth curves off.' : ''}${s.mode === 'jigsaw' ? ' The frame is orange, on a layer of its own (FRAME), and comes last, so you can cut it last.' : ''}`} unavailable={blocked} onClick={() => onExport('dxf')}>DXF</Button>
       </div>
       <SwitchField label="Smooth curves" checked={s.smoothCurves}
         tip="Write SVG and DXF lines as smooth curves through every node: splines in the DXF. An imported boundary keeps the curves it was drawn with. Off writes straight segments between nodes, as the Illustrator panel did, which the oldest software can read."
         onChange={smoothCurves => change({ smoothCurves }, 'smoothCurves')} />
       {splitInto > 1 && <p className="hint warning">Illustrator can’t hold a path of 32,767 points or more, so the longest line exports as {splitInto} paths that meet end to end, in SVG and DXF{s.fill ? ', and its fill as one shape that fills exactly' : ''}. For one closed path, keep each line at {MAX_PATH_SEGMENTS.toLocaleString()} nodes or fewer with Max nodes on the Grow tab.</p>}
-      <p className="hint">Exports hold what the view shows: {contents}.{s.fill ? ' DXF holds no fill.' : ''}{fromFile ? ' The page matches the imported SVG: open the SVG in Illustrator, copy it all, and use Edit › Paste in Place in your file to line it up with your artwork.' : ''}</p>
+      <p className="hint">Exports hold what the view shows: {contents || 'nothing yet'}.{s.fill ? ' DXF holds no fill.' : ''}{fromFile ? ' The page matches the imported SVG: open the SVG in Illustrator, copy it all, and use Edit › Paste in Place in your file to line it up with your artwork.' : ''}</p>
     </Section>
 
     <Section title="For images">
       <div className="button-row">
-        <Button tip={`A ${pw.toLocaleString()} × ${ph.toLocaleString()} px image at ${s.dpi} pixels per inch.`} unavailable={busy || (pngBlocked ?? false)} onClick={() => onExport('png')}>PNG</Button>
+        <Button tip={`A ${pw.toLocaleString()} × ${ph.toLocaleString()} px image at ${s.dpi} pixels per inch.`} unavailable={blocked || (pngBlocked ?? false)} onClick={() => onExport('png')}>PNG</Button>
       </div>
       <SwitchField label="Transparent background" checked={s.transparentPng} tip="Leave the sheet colour out of the PNG." onChange={transparentPng => change({ transparentPng }, 'transparentPng')} />
       <p className="hint">{pngBlocked ?? `PNG: ${pw.toLocaleString()} × ${ph.toLocaleString()} px. Exports always show the whole sheet, whatever the zoom.`}</p>

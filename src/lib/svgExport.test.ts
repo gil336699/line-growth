@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Strand } from '../growth/engine'
 import type { Polygon } from '../growth/geometry'
 import { DEFAULTS, sanitizeSettings } from './settings'
-import { exportContents, fillPath, growthSvg, LASER_FRAME, LASER_RED, laserSvg, MAX_PATH_SEGMENTS, strandPath, strandPaths } from './svgExport'
+import { exportContents, fillPath, growthSvg, LASER_FRAME, LASER_RED, laserSvg, MAX_PATH_SEGMENTS, nothingToExport, strandPath, strandPaths } from './svgExport'
 
 const circle = (n: number, closed = true): Strand => {
   const points = new Float64Array(n * 2)
@@ -151,5 +151,11 @@ describe('Laser SVG', () => {
     const light = (c: string) => [1, 3, 5].reduce((sum, i, k) => sum + [0.2126, 0.7152, 0.0722][k] * parseInt(c.slice(i, i + 2), 16), 0)
     const lightBurn = ['#000000', '#0000ff', '#ff0000', '#00e000', '#d0d000', '#ff8000', '#00e0e0', '#ff00ff']
     for (const place of [value, light, (c: string) => lightBurn.indexOf(c)]) expect(place(LASER_FRAME)).toBeGreaterThan(place(LASER_RED))
+  })
+  it('says why not when an export would be empty', () => {
+    expect(nothingToExport({ mode: 'lines', showBoundary: false }, 0)).toMatch(/nothing to export/)
+    expect(nothingToExport({ mode: 'lines', showBoundary: true }, 0)).toBe(false)
+    expect(nothingToExport({ mode: 'lines', showBoundary: false }, 1)).toBe(false)
+    expect(exportContents({ showBoundary: true, showNodes: true, fill: true }, 0)).toEqual(['the boundary'])
   })
 })

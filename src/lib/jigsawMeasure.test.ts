@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Joint, Strand } from '../growth/engine'
 import { flat, resample, type Vec } from '../growth/geometry'
-import { measureJigsaw } from './jigsawMeasure'
+import { measureForBoard, measureJigsaw, tooThin } from './jigsawMeasure'
 
 const line = (a: Vec, b: Vec): Strand => ({ closed: false, points: flat(resample([a, b], false, 0.25)) })
 const at = (angle: number, r: number, [x, y]: Vec): Vec => [x + r * Math.cos((angle * Math.PI) / 180), y + r * Math.sin((angle * Math.PI) / 180)]
@@ -43,5 +43,16 @@ describe('jigsaw measurements', () => {
     expect(m.narrowest).toBeCloseTo(1.5, 6)
     expect(m.at![1]).toBeCloseTo(0.75, 6)
     expect(m.cut).toBeCloseTo(40, 6)
+  })
+
+  it('calls a part too thin for the board only where it found one', () => {
+    // 1 mm fingers and a 3 mm board. Cuts 20 mm apart: nothing is thin, though it never looked that far.
+    const apart = measureForBoard([line([0, 0], [60, 0]), line([0, 20], [60, 20])], [], [], none, 0, 1, 3)
+    expect(apart.at).toBeNull()
+    expect(tooThin(apart, 3)).toBe(false)
+    // Cuts 2.5 mm apart: farther than two fingers, and too thin.
+    const near = measureForBoard([line([0, 0], [60, 0]), line([0, 2.5], [60, 2.5])], [], [], none, 0, 1, 3)
+    expect(near.narrowest).toBeCloseTo(2.5, 6)
+    expect(tooThin(near, 3)).toBe(true)
   })
 })
